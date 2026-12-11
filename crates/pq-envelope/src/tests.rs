@@ -1,6 +1,6 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::{Suite, aead::Aead, kdf::Kdf, kem::Kem};
+use crate::{Envelope, Suite, aead::Aead, kdf::Kdf, kem::Kem};
 
 #[test]
 fn in_order() {

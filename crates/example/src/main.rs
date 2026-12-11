@@ -1,4 +1,4 @@
-use pq_envelope::{Suite, aead::Aead, kdf::Kdf, kem::Kem};
+use pq_envelope::{Envelope, Suite, aead::Aead, kdf::Kdf, kem::Kem};
 
 pub struct MlKemSuite;
 
