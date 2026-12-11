@@ -1,3 +1,4 @@
+/// Key Encapsulation Mechanism (KEM)
 pub trait Kem {
     type EncapsulationKey: AsRef<[u8]> + for<'a> TryFrom<&'a [u8]>;
     type DecapsulationKey;

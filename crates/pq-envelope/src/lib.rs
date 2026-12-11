@@ -79,11 +79,8 @@ pub struct RecvChannel<S: Suite> {
 }
 
 type KemOf<S> = <S as Suite>::Kem;
-// type EncapsulationKey<S> = <KemOf<S> as Kem>::EncapsulationKey;
-// type DecapsulationKey<S> = <KemOf<S> as Kem>::DecapsulationKey;
 type Ciphertext<S> = <KemOf<S> as Kem>::Ciphertext;
 type SharedSecret<S> = <KemOf<S> as Kem>::SharedSecret;
-// type Random<S> = <KemOf<S> as Kem>::Randomness;
 
 impl<S: Suite> SendChannel<S> {
     /// Seals the given plaintext for sending over the channel. Returns the ciphertext on success.
