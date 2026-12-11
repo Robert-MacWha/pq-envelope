@@ -1,0 +1,9 @@
+[workspace]
+resolver = "3"
+members = [
+  "example",
+  "pq-envelope",
+]
+
+[workspace.dependencies]
+pq-envelope = { path = "pq-envelope" }

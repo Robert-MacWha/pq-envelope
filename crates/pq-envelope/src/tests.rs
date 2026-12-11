@@ -1,0 +1,174 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use crate::{Suite, aead::Aead, kdf::Kdf, kem::Kem};
+
+#[test]
+fn in_order() {
+    let (mut send, mut recv) = channel([1; 32]);
+
+    for n in 0..5u8 {
+        let ct = send.seal(&[n]).unwrap();
+        assert_eq!(recv.open(&ct).unwrap(), [n]);
+    }
+}
+
+#[test]
+fn out_of_order() {
+    let (mut send, mut recv) = channel([1; 32]);
+
+    let a = send.seal(&[0]).unwrap();
+    let b = send.seal(&[1]).unwrap();
+    let c = send.seal(&[2]).unwrap();
+
+    assert_eq!(recv.open(&c).unwrap(), [2]);
+    assert_eq!(recv.open(&a).unwrap(), [0]);
+    assert_eq!(recv.open(&b).unwrap(), [1]);
+}
+
+#[test]
+fn other_channel_is_rejected() {
+    let (mut send_a, _) = channel([1; 32]);
+    let (_, mut recv_b) = channel([2; 32]);
+
+    let ct = send_a.seal(b"for a").unwrap();
+    assert!(recv_b.open(&ct).is_err());
+}
+
+#[test]
+fn replay_is_rejected() {
+    let (mut send, mut recv) = channel([1; 32]);
+    let ct = send.seal(b"once").unwrap();
+
+    assert!(recv.open(&ct).is_ok());
+    assert!(recv.open(&ct).is_err());
+}
+
+#[test]
+fn beyond_window_is_rejected() {
+    let (mut send, mut recv) = channel([1; 32]);
+    for _ in 0..ToySuite::WINDOW {
+        send.seal(b"burned").unwrap();
+    }
+
+    let ct = send.seal(b"too far").unwrap();
+    assert!(recv.open(&ct).is_err());
+}
+
+#[test]
+fn garbage_is_rejected() {
+    let (_, mut recv) = channel([1; 32]);
+
+    assert!(recv.open(b"garbage ciphertext").is_err());
+}
+
+#[test]
+fn garbage_does_not_advance() {
+    let (mut send, mut recv) = channel([1; 32]);
+    let ct = send.seal(b"real").unwrap();
+
+    assert!(recv.open(b"garbage ciphertext").is_err());
+    assert_eq!(recv.open(&ct).unwrap(), b"real");
+}
+
+#[test]
+fn burned_index_does_not_stall_window() {
+    let (mut send, mut recv) = channel([1; 32]);
+    send.seal(b"never posted").unwrap();
+
+    for n in 0..3 * ToySuite::WINDOW as u8 {
+        let ct = send.seal(&[n]).unwrap();
+        assert_eq!(recv.open(&ct).unwrap(), [n]);
+    }
+}
+
+fn channel(m: [u8; 32]) -> (crate::SendChannel<ToySuite>, crate::RecvChannel<ToySuite>) {
+    let (dk, ek) = ToySuite::keygen(&[7; 32]);
+    let (init, send) = ToySuite::open_channel(&ek, &m);
+    let recv = ToySuite::accept(&dk, &init);
+    (send, recv)
+}
+
+struct ToySuite;
+struct ToyKem;
+struct ToyKdf;
+struct ToyAead;
+
+impl Suite for ToySuite {
+    const ID: &'static [u8] = b"toy";
+    const WINDOW: u64 = 4;
+    type Kem = ToyKem;
+    type Kdf = ToyKdf;
+    type Aead = ToyAead;
+}
+
+impl Kem for ToyKem {
+    type EncapsulationKey = [u8; 32];
+    type DecapsulationKey = [u8; 32];
+    type Ciphertext = [u8; 32];
+    type SharedSecret = [u8; 32];
+    type Seed = [u8; 32];
+    type Randomness = [u8; 32];
+
+    fn keygen(seed: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+        (*seed, *seed)
+    }
+
+    fn encapsulate(ek: &[u8; 32], m: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+        (*m, xor(ek, m))
+    }
+
+    fn decapsulate(dk: &[u8; 32], ct: &[u8; 32]) -> [u8; 32] {
+        xor(dk, ct)
+    }
+}
+
+impl Kdf for ToyKdf {
+    type Prk = [u8; 8];
+
+    fn extract(salt: &[u8], ikm: &[u8]) -> [u8; 8] {
+        digest(&[salt, ikm])
+    }
+
+    fn expand(prk: &[u8; 8], info: &[&[u8]], out: &mut [u8]) {
+        for (n, chunk) in out.chunks_mut(8).enumerate() {
+            let block = digest(&[prk, &info.concat(), &n.to_be_bytes()]);
+            chunk.copy_from_slice(&block[..chunk.len()]);
+        }
+    }
+}
+
+impl Aead for ToyAead {
+    type Key = [u8; 32];
+
+    fn seal(key: &[u8; 32], ad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+        let body = xor_stream(key, plaintext);
+        let mac = digest(&[key, ad, &body]);
+        [body.as_slice(), &mac].concat()
+    }
+
+    fn open(key: &[u8; 32], ad: &[u8], ciphertext: &[u8]) -> Option<Vec<u8>> {
+        let split = ciphertext.len().checked_sub(8)?;
+        let (body, mac) = ciphertext.split_at(split);
+        if digest(&[key, ad, body]) != mac {
+            return None;
+        }
+        Some(xor_stream(key, body))
+    }
+}
+
+fn digest(parts: &[&[u8]]) -> [u8; 8] {
+    let mut h = DefaultHasher::new();
+    parts.hash(&mut h);
+    h.finish().to_be_bytes()
+}
+
+fn xor(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
+    std::array::from_fn(|n| a[n] ^ b[n])
+}
+
+fn xor_stream(key: &[u8; 32], data: &[u8]) -> Vec<u8> {
+    data.iter()
+        .enumerate()
+        .map(|(n, b)| b ^ digest(&[key, &n.to_be_bytes()])[0])
+        .collect()
+}
