@@ -1,15 +1,15 @@
 use std::marker::PhantomData;
 
-use crate::{Suite, aead::Aead, channel::SharedSecret, channel::derive_key};
+use crate::{Suite, aead::Aead, channel::derive_key, kdf::Kdf};
 
 pub struct SendChannel<S: Suite> {
-    root: SharedSecret<S>,
+    root: <S::Kdf as Kdf>::Prk,
     next: u64,
     _suite: PhantomData<S>,
 }
 
 impl<S: Suite> SendChannel<S> {
-    pub(crate) fn new(root: SharedSecret<S>) -> Self {
+    pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
         Self {
             root,
             next: 0,

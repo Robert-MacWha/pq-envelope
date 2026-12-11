@@ -1,4 +1,4 @@
-use crate::{Init, RecvChannel, SendChannel, Suite, kem::Kem};
+use crate::{Init, RecvChannel, SendChannel, Suite, kdf::Kdf, kem::Kem};
 
 pub trait Envelope: Suite {
     /// Generates a new key pair for the KEM.
@@ -18,17 +18,35 @@ pub trait Envelope: Suite {
     ) -> (Init<Self>, SendChannel<Self>) {
         let (ct, ss) = Self::Kem::encapsulate(ek, m);
 
-        let init = Init::new(ct);
-        let send_ch = SendChannel::new(ss);
+        let root = Self::Kdf::extract(Self::ID, ss.as_ref());
+        let conf = derive_confirm::<Self>(&root);
 
-        (init, send_ch)
+        (Init::new(ct, conf), SendChannel::new(root))
     }
 
     /// Accepts a channel initialization from a sender and returns a receiving channel.
-    fn accept(dk: &<Self::Kem as Kem>::DecapsulationKey, init: &Init<Self>) -> RecvChannel<Self> {
+    ///
+    /// Returns `None` if the initialization was not for this recipient.
+    fn accept(
+        dk: &<Self::Kem as Kem>::DecapsulationKey,
+        init: &Init<Self>,
+    ) -> Option<RecvChannel<Self>> {
         let ss = Self::Kem::decapsulate(dk, init.ciphertext());
-        RecvChannel::new(ss)
+
+        let root = Self::Kdf::extract(Self::ID, ss.as_ref());
+        let conf = derive_confirm::<Self>(&root);
+        if &conf != init.confirmation() {
+            return None;
+        }
+
+        Some(RecvChannel::new(root))
     }
 }
 
 impl<S: Suite> Envelope for S {}
+
+fn derive_confirm<S: Suite>(root: &<S::Kdf as Kdf>::Prk) -> [u8; 16] {
+    let mut conf = [0u8; 16];
+    S::Kdf::expand(&root, &[b"confirm"], &mut conf);
+    conf
+}

@@ -1,15 +1,15 @@
-use crate::{Suite, aead::Aead, channel::SharedSecret, channel::derive_key};
+use crate::{Suite, aead::Aead, channel::derive_key, kdf::Kdf};
 use std::marker::PhantomData;
 
 pub struct RecvChannel<S: Suite> {
-    root: SharedSecret<S>,
+    root: <S::Kdf as Kdf>::Prk,
     latest: u64,
     skipped: Vec<u64>,
     _suite: PhantomData<S>,
 }
 
 impl<S: Suite> RecvChannel<S> {
-    pub(crate) fn new(root: SharedSecret<S>) -> Self {
+    pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
         Self {
             root,
             latest: 0,

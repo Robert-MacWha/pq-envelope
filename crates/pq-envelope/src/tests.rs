@@ -4,7 +4,7 @@ use crate::{Envelope, Suite, aead::Aead, kdf::Kdf, kem::Kem};
 
 #[test]
 fn in_order() {
-    let (mut send, mut recv) = channel([1; 32]);
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
 
     for n in 0..5u8 {
         let ct = send.seal(&[n]).unwrap();
@@ -14,7 +14,7 @@ fn in_order() {
 
 #[test]
 fn out_of_order() {
-    let (mut send, mut recv) = channel([1; 32]);
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
 
     let a = send.seal(&[0]).unwrap();
     let b = send.seal(&[1]).unwrap();
@@ -26,9 +26,19 @@ fn out_of_order() {
 }
 
 #[test]
+fn other_ek_rejected() {
+    let (dk, ek) = ToySuite::keygen(&[7; 32]);
+    let (other_dk, _) = ToySuite::keygen(&[8; 32]);
+
+    let (init, _) = ToySuite::open_channel(&ek, &[0; 32]);
+    assert!(ToySuite::accept(&dk, &init).is_some());
+    assert!(ToySuite::accept(&other_dk, &init).is_none());
+}
+
+#[test]
 fn other_channel_is_rejected() {
-    let (mut send_a, _) = channel([1; 32]);
-    let (_, mut recv_b) = channel([2; 32]);
+    let (mut send_a, _) = channel([1; 32]).unwrap();
+    let (_, mut recv_b) = channel([2; 32]).unwrap();
 
     let ct = send_a.seal(b"for a").unwrap();
     assert!(recv_b.open(&ct).is_err());
@@ -36,7 +46,7 @@ fn other_channel_is_rejected() {
 
 #[test]
 fn replay_is_rejected() {
-    let (mut send, mut recv) = channel([1; 32]);
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
     let ct = send.seal(b"once").unwrap();
 
     assert!(recv.open(&ct).is_ok());
@@ -45,7 +55,7 @@ fn replay_is_rejected() {
 
 #[test]
 fn beyond_window_is_rejected() {
-    let (mut send, mut recv) = channel([1; 32]);
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
     for _ in 0..ToySuite::WINDOW {
         send.seal(b"burned").unwrap();
     }
@@ -56,14 +66,14 @@ fn beyond_window_is_rejected() {
 
 #[test]
 fn garbage_is_rejected() {
-    let (_, mut recv) = channel([1; 32]);
+    let (_, mut recv) = channel([1; 32]).unwrap();
 
     assert!(recv.open(b"garbage ciphertext").is_err());
 }
 
 #[test]
 fn garbage_does_not_advance() {
-    let (mut send, mut recv) = channel([1; 32]);
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
     let ct = send.seal(b"real").unwrap();
 
     assert!(recv.open(b"garbage ciphertext").is_err());
@@ -72,7 +82,7 @@ fn garbage_does_not_advance() {
 
 #[test]
 fn burned_index_does_not_stall_window() {
-    let (mut send, mut recv) = channel([1; 32]);
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
     send.seal(b"never posted").unwrap();
 
     for n in 0..3 * ToySuite::WINDOW as u8 {
@@ -81,11 +91,11 @@ fn burned_index_does_not_stall_window() {
     }
 }
 
-fn channel(m: [u8; 32]) -> (crate::SendChannel<ToySuite>, crate::RecvChannel<ToySuite>) {
+fn channel(m: [u8; 32]) -> Option<(crate::SendChannel<ToySuite>, crate::RecvChannel<ToySuite>)> {
     let (dk, ek) = ToySuite::keygen(&[7; 32]);
     let (init, send) = ToySuite::open_channel(&ek, &m);
-    let recv = ToySuite::accept(&dk, &init);
-    (send, recv)
+    let recv = ToySuite::accept(&dk, &init)?;
+    Some((send, recv))
 }
 
 struct ToySuite;

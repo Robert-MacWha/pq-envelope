@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let data = send_ch.seal(b"message").unwrap();
 
     // Recipient receives the channel initialization
-    let mut recv_ch = MlKemSuite::accept(&dk, &init);
+    let mut recv_ch = MlKemSuite::accept(&dk, &init).unwrap();
     let received_data = recv_ch.open(&data).unwrap();
 
     assert_eq!(received_data, b"message");
