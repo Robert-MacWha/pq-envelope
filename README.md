@@ -31,9 +31,9 @@ assert_eq!(replies_ch.open(&reply).unwrap(), b"reply");
 
 Message sizes in bytes for each suite.
 
-| Suite             | KEM    | KDF         | AEAD            | DSA       | INIT | DATA   | Tag | AUTH |
-| ----------------- | ------ | ----------- | --------------- | --------- | ---- | ------ | --- | ---- |
-| `RustCryptoSuite` | X-Wing | HKDF-SHA256 | AES-256-GCM-SIV | ML-DSA-44 | 1185 | n + 16 | 8   | 3748 |
+| Suite             | KEM    | KDF         | AEAD            | DSA       | Public Key | INIT | DATA   | Tag | AUTH |
+| ----------------- | ------ | ----------- | --------------- | --------- | ---------- | ---- | ------ | --- | ---- |
+| `RustCryptoSuite` | X-Wing | HKDF-SHA256 | AES-256-GCM-SIV | ML-DSA-44 | 1216       | 1185 | n + 16 | 8   | 3748 |
 
 ## Overview
 
