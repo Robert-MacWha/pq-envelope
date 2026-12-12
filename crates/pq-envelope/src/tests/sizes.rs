@@ -14,7 +14,7 @@ fn report<S: Fixture>() {
     println!(
         "{}\n init: {} bytes\n auth: {} bytes\n message overhead: {} bytes (+ plaintext)\n viewing tag: {} bytes",
         std::any::type_name::<S>(),
-        init.to_bytes().len(),
+        init.to_bytes().unwrap().len(),
         auth.len(),
         msg.len(),
         tag.as_ref().len(),

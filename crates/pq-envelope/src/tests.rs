@@ -232,7 +232,7 @@ fn recover_tampered_is_rejected<S: Fixture>() {
     let (_, ek) = S::keygen_seed(&S::kem_seed(7));
     let (init, _) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
 
-    let mut bytes = init.to_bytes();
+    let mut bytes = init.to_bytes().unwrap();
     bytes[1] ^= 1;
     let tampered = Init::<S>::try_from_bytes(&bytes).unwrap();
     assert!(S::recover(&[5; 32], &tampered).is_none());
@@ -242,9 +242,9 @@ fn init_bytes_round_trip<S: Fixture>() {
     let (dk, ek) = S::keygen_seed(&S::kem_seed(7));
     let (init, _) = S::open_channel_seed(&ek, &S::kem_randomness(8), &[5; 32]);
 
-    let bytes = init.to_bytes();
+    let bytes = init.to_bytes().unwrap();
     let parsed = Init::<S>::try_from_bytes(&bytes).unwrap();
-    assert_eq!(parsed.to_bytes(), bytes);
+    assert_eq!(parsed.to_bytes().unwrap(), bytes);
     assert!(S::accept(&dk, &parsed).is_some());
 }
 

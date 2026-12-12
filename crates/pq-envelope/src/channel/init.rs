@@ -23,15 +23,16 @@ impl<S: Suite> Init<S> {
         }
     }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let recovery_len = u8::try_from(self.recovery.len()).expect("recovery fits in 255 bytes");
-        [
+    pub fn to_bytes(&self) -> Option<Vec<u8>> {
+        let recovery_len = u8::try_from(self.recovery.len()).ok()?;
+        let result = [
             &[recovery_len],
             self.recovery.as_slice(),
             &self.confirmation,
             self.ciphertext.as_ref(),
         ]
-        .concat()
+        .concat();
+        Some(result)
     }
 
     pub fn try_from_bytes(bytes: &[u8]) -> Option<Self> {
