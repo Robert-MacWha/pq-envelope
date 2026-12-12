@@ -85,7 +85,7 @@ fn other_ek_rejected<S: Fixture>() {
     let (dk, ek) = S::keygen(&S::kem_seed(7));
     let (other_dk, _) = S::keygen(&S::kem_seed(8));
 
-    let (init, _) = S::open_channel(&ek, &S::kem_randomness(0), b"sender");
+    let (init, _) = S::open_channel(&ek, &S::kem_randomness(0), &[5; 32]);
     assert!(S::accept(&dk, &init).is_some());
     assert!(S::accept(&other_dk, &init).is_none());
 }
@@ -209,11 +209,11 @@ fn auth_garbage_is_rejected<S: Fixture>() {
 
 fn recover_restores_send_channel<S: Fixture>() {
     let (_, ek) = S::keygen(&S::kem_seed(7));
-    let (init, mut send) = S::open_channel(&ek, &S::kem_randomness(1), b"sender");
+    let (init, mut send) = S::open_channel(&ek, &S::kem_randomness(1), &[5; 32]);
     let a = send.seal(b"a").unwrap();
     let b = send.seal(b"b").unwrap();
 
-    let mut recovered = S::recover(b"sender", &init).unwrap();
+    let mut recovered = S::recover(&[5; 32], &init).unwrap();
     recovered.open(&a).unwrap();
     recovered.open(&b).unwrap();
     let recovered = recovered.into_send();
@@ -223,24 +223,24 @@ fn recover_restores_send_channel<S: Fixture>() {
 
 fn recover_other_seed_is_rejected<S: Fixture>() {
     let (_, ek) = S::keygen(&S::kem_seed(7));
-    let (init, _) = S::open_channel(&ek, &S::kem_randomness(1), b"sender");
+    let (init, _) = S::open_channel(&ek, &S::kem_randomness(1), &[5; 32]);
 
-    assert!(S::recover(b"other", &init).is_none());
+    assert!(S::recover(&[6; 32], &init).is_none());
 }
 
 fn recover_tampered_is_rejected<S: Fixture>() {
     let (_, ek) = S::keygen(&S::kem_seed(7));
-    let (init, _) = S::open_channel(&ek, &S::kem_randomness(1), b"sender");
+    let (init, _) = S::open_channel(&ek, &S::kem_randomness(1), &[5; 32]);
 
     let mut bytes = init.to_bytes();
     bytes[1] ^= 1;
     let tampered = Init::<S>::try_from_bytes(&bytes).unwrap();
-    assert!(S::recover(b"sender", &tampered).is_none());
+    assert!(S::recover(&[5; 32], &tampered).is_none());
 }
 
 fn init_bytes_round_trip<S: Fixture>() {
     let (dk, ek) = S::keygen(&S::kem_seed(7));
-    let (init, _) = S::open_channel(&ek, &S::kem_randomness(8), b"sender");
+    let (init, _) = S::open_channel(&ek, &S::kem_randomness(8), &[5; 32]);
 
     let bytes = init.to_bytes();
     let parsed = Init::<S>::try_from_bytes(&bytes).unwrap();
@@ -262,7 +262,7 @@ fn lookup<S: Suite>(recv: &RecvChannel<S>, tag: &S::Tag) -> Option<u64> {
 
 fn channel<S: Fixture>(m: u8) -> Option<(SendChannel<S>, RecvChannel<S>)> {
     let (dk, ek) = S::keygen(&S::kem_seed(7));
-    let (init, send) = S::open_channel(&ek, &S::kem_randomness(m), b"sender");
+    let (init, send) = S::open_channel(&ek, &S::kem_randomness(m), &[5; 32]);
     let recv = S::accept(&dk, &init)?;
     Some((send, recv))
 }

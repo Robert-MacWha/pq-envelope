@@ -18,7 +18,7 @@ pub trait Envelope: Suite {
     fn open_channel(
         ek: &<Self::Kem as Kem>::EncapsulationKey,
         m: &<Self::Kem as Kem>::Randomness,
-        sender_seed: &[u8],
+        sender_seed: &[u8; 32],
     ) -> (Init<Self>, SendChannel<Self>) {
         let (ct, ss) = Self::Kem::encapsulate(ek, m);
 
@@ -53,7 +53,7 @@ pub trait Envelope: Suite {
     /// Recovers a channel opened with the given seed.
     ///
     /// Returns `None` if the initialization was not opened with this seed.
-    fn recover(sender_seed: &[u8], init: &Init<Self>) -> Option<RecvChannel<Self>> {
+    fn recover(sender_seed: &[u8; 32], init: &Init<Self>) -> Option<RecvChannel<Self>> {
         let rec_key = derive_recovery_key::<Self>(sender_seed, init.ciphertext());
         let root = Self::Aead::open(&rec_key, &[], init.recovery())?;
         let root = <Self::Kdf as Kdf>::Prk::try_from(root.as_slice()).ok()?;
@@ -80,7 +80,7 @@ fn derive_confirm<S: Suite>(root: &<S::Kdf as Kdf>::Prk) -> [u8; 16] {
 }
 
 fn derive_recovery_key<S: Suite>(
-    sender_seed: &[u8],
+    sender_seed: &[u8; 32],
     ct: &<S::Kem as Kem>::Ciphertext,
 ) -> <S::Aead as Aead>::Key {
     let rk = S::Kdf::extract(S::ID, sender_seed);
