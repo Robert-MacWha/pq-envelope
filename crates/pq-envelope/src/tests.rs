@@ -45,7 +45,7 @@ fn other_ek_rejected() {
     let (dk, ek) = ToySuite::keygen(&[7; 32]);
     let (other_dk, _) = ToySuite::keygen(&[8; 32]);
 
-    let (init, _) = ToySuite::open_channel(&ek, &[0; 32]);
+    let (init, _) = ToySuite::open_channel(&ek, &[0; 32], b"sender");
     assert!(ToySuite::accept(&dk, &init).is_some());
     assert!(ToySuite::accept(&other_dk, &init).is_none());
 }
@@ -178,13 +178,48 @@ fn auth_garbage_is_rejected() {
     assert!(recv.open_auth(b"garbage").is_none());
 }
 
+#[test]
+fn recover_restores_send_channel() {
+    let (_, ek) = ToySuite::keygen(&[7; 32]);
+    let (init, mut send) = ToySuite::open_channel(&ek, &[1; 32], b"sender");
+    let a = send.seal(b"a").unwrap();
+    let b = send.seal(b"b").unwrap();
+
+    let mut recovered = ToySuite::recover(b"sender", &init).unwrap();
+    recovered.open(&a).unwrap();
+    recovered.open(&b).unwrap();
+    let recovered = recovered.into_send();
+
+    assert_eq!(recovered.root(), send.root());
+    assert_eq!(recovered.next(), send.next());
+}
+
+#[test]
+fn recover_other_seed_is_rejected() {
+    let (_, ek) = ToySuite::keygen(&[7; 32]);
+    let (init, _) = ToySuite::open_channel(&ek, &[1; 32], b"sender");
+
+    assert!(ToySuite::recover(b"other", &init).is_none());
+}
+
+#[test]
+fn recover_tampered_is_rejected() {
+    let (_, ek) = ToySuite::keygen(&[7; 32]);
+    let (init, _) = ToySuite::open_channel(&ek, &[1; 32], b"sender");
+
+    let mut bytes = init.to_bytes();
+    bytes[1] ^= 1;
+    let tampered = crate::Init::<ToySuite>::try_from_bytes(&bytes).unwrap();
+    assert!(ToySuite::recover(b"sender", &tampered).is_none());
+}
+
 fn lookup(recv: &crate::RecvChannel<ToySuite>, tag: &[u8; 8]) -> Option<u64> {
     recv.expected_tags().find(|(t, _)| t == tag).map(|(_, i)| i)
 }
 
 fn channel(m: [u8; 32]) -> Option<(crate::SendChannel<ToySuite>, crate::RecvChannel<ToySuite>)> {
     let (dk, ek) = ToySuite::keygen(&[7; 32]);
-    let (init, send) = ToySuite::open_channel(&ek, &m);
+    let (init, send) = ToySuite::open_channel(&ek, &m, b"sender");
     let recv = ToySuite::accept(&dk, &init)?;
     Some((send, recv))
 }

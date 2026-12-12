@@ -1,5 +1,5 @@
 use crate::{
-    AuthSuite, Suite,
+    AuthSuite, SendChannel, Suite,
     aead::Aead,
     channel::{auth_message, derive_auth_key, derive_auth_tag, derive_key, derive_tag},
     dsa::Dsa,
@@ -60,6 +60,12 @@ impl<S: Suite> RecvChannel<S> {
     /// Returns an iterator over the candidate viewing tags and their corresponding message indices.
     pub fn expected_tags(&self) -> impl Iterator<Item = (S::Tag, u64)> {
         self.candidates().map(|i| (self.expected_tag(i), i))
+    }
+
+    /// Converts this channel into a sending channel that continues after the latest received
+    /// message.
+    pub fn into_send(self) -> SendChannel<S> {
+        SendChannel::resume(self.root, self.latest)
     }
 
     /// Returns an iterator over the skipped and upcoming message indices.

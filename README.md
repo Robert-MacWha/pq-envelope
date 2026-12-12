@@ -16,8 +16,8 @@ sequenceDiagram
     R-->>S: ek
 
     Note over S,R: Channel open
-    S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>conf = kdf.expand(root, "confirm")
-    S->>C: INIT = ct || conf
+    S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>conf = kdf.expand(root, "confirm")<br/>k_rec = kdf.expand(kdf.extract(ID, sender_seed), "recover" || ct)<br/>rec = aead(k_rec, root)
+    S->>C: INIT = len(rec) || rec || conf || ct
     C-->>R: INIT
     R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>reject if conf does not match
 
@@ -31,6 +31,23 @@ sequenceDiagram
     S->>C: INIT (new channel)
     C-->>R: INIT
 ```
+
+### Sender Recovery
+
+INIT messages carry the encrypted channel root under a key derived from the sender's seed. A sender who has lost their state can scan INITs, recover the root for each of their channels, and resume sending messages without needing to interact with the recipient.
+
+```mermaid
+sequenceDiagram
+    participant S as Sender
+    participant C as Chain
+
+    Note over S: Recover from seed
+    C-->>S: INIT = len(rec) || rec || conf || ct
+    S->>S: k_rec = kdf.expand(kdf.extract(ID, sender_seed), "recover" || ct)<br/>root = open rec with k_rec
+    C-->>S: DATA
+    S->>S: trial decrypt
+```
+
 
 ### Addons
 
@@ -67,3 +84,4 @@ sequenceDiagram
     C-->>R: AUTH
     R->>R: open with k_auth, verify sig<br/>decide whether to trust vk
 ```
+

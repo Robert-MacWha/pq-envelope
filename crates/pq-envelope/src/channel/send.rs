@@ -17,11 +17,23 @@ pub struct SendChannel<S: Suite> {
 
 impl<S: Suite> SendChannel<S> {
     pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
+        Self::resume(root, 0)
+    }
+
+    pub(crate) fn resume(root: <S::Kdf as Kdf>::Prk, next: u64) -> Self {
         Self {
             root,
-            next: 0,
+            next,
             _suite: PhantomData,
         }
+    }
+
+    pub fn root(&self) -> &<S::Kdf as Kdf>::Prk {
+        &self.root
+    }
+
+    pub fn next(&self) -> u64 {
+        self.next
     }
 
     /// Seals the given plaintext for sending over the channel.

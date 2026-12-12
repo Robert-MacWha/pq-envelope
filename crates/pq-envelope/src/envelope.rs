@@ -1,4 +1,4 @@
-use crate::{Init, RecvChannel, SendChannel, Suite, kdf::Kdf, kem::Kem};
+use crate::{Init, RecvChannel, SendChannel, Suite, aead::Aead, kdf::Kdf, kem::Kem};
 
 pub trait Envelope: Suite {
     /// Generates a new key pair for the KEM.
@@ -12,16 +12,23 @@ pub trait Envelope: Suite {
     }
 
     /// Opens a new channel to the party with the given encapsulation key.
+    ///
+    /// Channels can be accepted by the intended recipient using [`Self::accept`],
+    /// or recovered by the sender using [`Self::recover`].
     fn open_channel(
         ek: &<Self::Kem as Kem>::EncapsulationKey,
         m: &<Self::Kem as Kem>::Randomness,
+        sender_seed: &[u8],
     ) -> (Init<Self>, SendChannel<Self>) {
         let (ct, ss) = Self::Kem::encapsulate(ek, m);
 
         let root = derive_root::<Self>(&ss, &ct, ek);
         let conf = derive_confirm::<Self>(&root);
 
-        (Init::new(ct, conf), SendChannel::new(root))
+        let rec_key = derive_recovery_key::<Self>(sender_seed, &ct);
+        let rec = Self::Aead::seal(&rec_key, &[], root.as_ref());
+
+        (Init::new(ct, conf, rec), SendChannel::new(root))
     }
 
     /// Accepts a channel initialization from a sender and returns a receiving channel.
@@ -42,6 +49,17 @@ pub trait Envelope: Suite {
 
         Some(RecvChannel::new(root))
     }
+
+    /// Recovers a channel opened with the given seed.
+    ///
+    /// Returns `None` if the initialization was not opened with this seed.
+    fn recover(sender_seed: &[u8], init: &Init<Self>) -> Option<RecvChannel<Self>> {
+        let rec_key = derive_recovery_key::<Self>(sender_seed, init.ciphertext());
+        let root = Self::Aead::open(&rec_key, &[], init.recovery())?;
+        let root = <Self::Kdf as Kdf>::Prk::try_from(root.as_slice()).ok()?;
+
+        Some(RecvChannel::new(root))
+    }
 }
 
 impl<S: Suite> Envelope for S {}
@@ -59,4 +77,14 @@ fn derive_confirm<S: Suite>(root: &<S::Kdf as Kdf>::Prk) -> [u8; 16] {
     let mut conf = [0u8; 16];
     S::Kdf::expand(&root, &[b"confirm"], &mut conf);
     conf
+}
+
+fn derive_recovery_key<S: Suite>(
+    sender_seed: &[u8],
+    ct: &<S::Kem as Kem>::Ciphertext,
+) -> <S::Aead as Aead>::Key {
+    let rk = S::Kdf::extract(S::ID, sender_seed);
+    let mut key = <S::Aead as Aead>::Key::default();
+    S::Kdf::expand(&rk, &[b"recover".as_slice(), ct.as_ref()], key.as_mut());
+    key
 }

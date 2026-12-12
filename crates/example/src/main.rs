@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (dk, ek) = MlKemSuite::keygen(&[0; 32]);
 
     // Sender opens a channel with the KEM step and then sends a message
-    let (init, mut send_ch) = MlKemSuite::open_channel(&ek, &[0; 32]);
+    let (init, mut send_ch) = MlKemSuite::open_channel(&ek, &[0; 32], b"sender seed");
     let data = send_ch.seal(b"message").unwrap();
 
     // Recipient receives the channel initialization
