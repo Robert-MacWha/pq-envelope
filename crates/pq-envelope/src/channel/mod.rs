@@ -13,3 +13,9 @@ fn derive_key<S: Suite>(i: u64, root: &<S::Kdf as Kdf>::Prk) -> <S::Aead as Aead
     S::Kdf::expand(&root, &[b"key", &i.to_be_bytes()], key.as_mut());
     key
 }
+
+fn derive_tag<S: Suite>(i: u64, root: &<S::Kdf as Kdf>::Prk) -> S::Tag {
+    let mut tag = S::Tag::default();
+    S::Kdf::expand(&root, &[b"tag", &i.to_be_bytes()], tag.as_mut());
+    tag
+}

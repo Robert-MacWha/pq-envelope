@@ -1,6 +1,11 @@
 use std::marker::PhantomData;
 
-use crate::{Suite, aead::Aead, channel::derive_key, kdf::Kdf};
+use crate::{
+    Suite,
+    aead::Aead,
+    channel::{derive_key, derive_tag},
+    kdf::Kdf,
+};
 
 pub struct SendChannel<S: Suite> {
     root: <S::Kdf as Kdf>::Prk,
@@ -17,12 +22,27 @@ impl<S: Suite> SendChannel<S> {
         }
     }
 
-    /// Seals the given plaintext for sending over the channel. Returns the ciphertext on success.
+    /// Seals the given plaintext for sending over the channel.
+    ///
+    /// Returns the ciphertext on success.
     pub fn seal(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, ()> {
         let i = self.next;
         self.next = i.checked_add(1).ok_or(())?;
 
         let key = derive_key::<S>(i, &self.root);
-        Ok(S::Aead::seal(&key, &[], plaintext))
+        let ct = S::Aead::seal(&key, &[], plaintext);
+        Ok(ct)
+    }
+
+    /// Seals the given plaintext for sending over the channel.
+    ///
+    /// Returns the ciphertext and a viewing tag on success.
+    pub fn seal_tagged(&mut self, pt: &[u8]) -> Result<(S::Tag, Vec<u8>), ()> {
+        let i = self.next;
+
+        let tag = derive_tag::<S>(i, &self.root);
+        let ct = self.seal(pt)?;
+
+        Ok((tag, ct))
     }
 }

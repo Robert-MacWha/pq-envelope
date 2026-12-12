@@ -26,6 +26,21 @@ fn out_of_order() {
 }
 
 #[test]
+fn tagged_out_of_order() {
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
+
+    let a = send.seal_tagged(&[0]).unwrap();
+    let b = send.seal_tagged(&[1]).unwrap();
+    let c = send.seal_tagged(&[2]).unwrap();
+
+    for ((tag, ct), n) in [(c, 2), (a, 0), (b, 1)] {
+        let i = lookup(&recv, &tag).unwrap();
+        assert_eq!(i, n);
+        assert_eq!(recv.open_at(i, &ct).unwrap(), [n as u8]);
+    }
+}
+
+#[test]
 fn other_ek_rejected() {
     let (dk, ek) = ToySuite::keygen(&[7; 32]);
     let (other_dk, _) = ToySuite::keygen(&[8; 32]);
@@ -91,6 +106,32 @@ fn burned_index_does_not_stall_window() {
     }
 }
 
+#[test]
+fn tagged_replay_is_rejected() {
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
+    let (tag, ct) = send.seal_tagged(b"once").unwrap();
+
+    let i = lookup(&recv, &tag).unwrap();
+    assert!(recv.open_at(i, &ct).is_ok());
+    assert!(recv.open_at(i, &ct).is_err());
+}
+
+#[test]
+fn tagged_beyond_window_is_rejected() {
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
+    for _ in 0..ToySuite::WINDOW {
+        send.seal(b"burned").unwrap();
+    }
+
+    let (tag, ct) = send.seal_tagged(b"too far").unwrap();
+    assert!(lookup(&recv, &tag).is_none());
+    assert!(recv.open_at(ToySuite::WINDOW, &ct).is_err());
+}
+
+fn lookup(recv: &crate::RecvChannel<ToySuite>, tag: &[u8; 8]) -> Option<u64> {
+    recv.expected_tags().find(|(t, _)| t == tag).map(|(_, i)| i)
+}
+
 fn channel(m: [u8; 32]) -> Option<(crate::SendChannel<ToySuite>, crate::RecvChannel<ToySuite>)> {
     let (dk, ek) = ToySuite::keygen(&[7; 32]);
     let (init, send) = ToySuite::open_channel(&ek, &m);
@@ -109,6 +150,8 @@ impl Suite for ToySuite {
     type Kem = ToyKem;
     type Kdf = ToyKdf;
     type Aead = ToyAead;
+
+    type Tag = [u8; 8];
 }
 
 impl Kem for ToyKem {

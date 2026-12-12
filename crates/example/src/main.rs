@@ -10,11 +10,13 @@ pub struct EK;
 pub struct DK;
 
 impl Suite for MlKemSuite {
+    const ID: &'static [u8] = b"example";
+    const WINDOW: u64 = 32;
+    type Tag = [u8; 8];
+
     type Kem = KemImpl;
     type Aead = AeadImpl;
     type Kdf = KdfImpl;
-    const ID: &'static [u8] = b"example";
-    const WINDOW: u64 = 32;
 }
 
 impl Kem for KemImpl {

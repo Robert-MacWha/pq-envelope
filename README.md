@@ -12,27 +12,29 @@ sequenceDiagram
     participant C as Chain
     participant R as Recipient
 
-    Note over R: (sk_r, pk_r) = KEM.keygen(seed_r)
-    R-->>S: pk_r
+    Note over R: (dk, ek) = kem.keygen(seed)
+    R-->>S: ek
 
     Note over S,R: Channel open
-    S->>S: (ct, ss) = KEM.encaps(pk_r)<br/>root = kdf(ss, ct || pk_r)<br/>(k_0, tag_0) = kdf(root, 0)
-    S->>C: INIT = ct || aead(k_0, note_0)
+    S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss)<br/>conf = kdf.expand(root, "confirm")
+    S->>C: INIT = ct || conf
     C-->>R: INIT
-    R->>R: root = decaps(sk_r, ct)
+    R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss)<br/>reject if conf does not match
 
     Note over S,R: Send note i
-    S->>S: (k_i) = kdf(root, i)<br/>i += 1
+    S->>S: k_i = kdf.expand(root, "key" || i)
     S->>C: DATA = aead(k_i, note_i)
     C-->>R: DATA
-    R->>R: dec(aead(k_i, note_i))
+    R->>R: trial decrypt with k_j for each j in window<br/>slide window
 
     Note over S,R: Rekey
-    S->>C: INIT (new encaps, epoch e+1)
+    S->>C: INIT (new channel)
     C-->>R: INIT
 ```
 
 ## Message Tagging
+
+Tags are optional prefixes derived from the shared secret. A tag lets the recipient find messages more efficiently through lookups instead of trial decryption.
 
 ```mermaid
 sequenceDiagram
@@ -40,11 +42,9 @@ sequenceDiagram
     participant C as Chain
     participant R as Recipient
 
-    Note over R: after INIT, per channel:<br/>precompute tag_(i+1) .. tag_(i+W)
-
     Note over S,R: Send note i
-    S->>S: k_i = KDF(root, "key" || i)<br/>tag_i = KDF(root, "tag" || i)
-    S->>C: DATA = tag_i || AEAD(k_i, note_i)
+    S->>S: k_i = kdf.expand(root, "key" || i)<br/>tag_i = kdf.expand(root, "tag" || i)
+    S->>C: DATA = (tag_i, aead(k_i, note_i))
     C-->>R: DATA
-    R->>R: lookup tag_i -> (channel, i)<br/>decrypt with k_i, slide window
+    R->>R: lookup tag_i -> (channel, i)<br/>open_at(i, ct), slide window
 ```
