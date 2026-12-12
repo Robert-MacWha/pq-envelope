@@ -24,8 +24,15 @@ mod serde;
 mod sizes;
 
 fn channel<S: Fixture>(m: u8) -> Option<(SendChannel<S>, RecvChannel<S>)> {
-    let (dk, ek) = S::keygen_seed(&S::kem_seed(7));
-    let (init, send) = S::open_channel_seed(&ek, &S::kem_randomness(m), &[5; 32]);
-    let recv = S::accept(&dk, &init)?;
+    let ((send, _), (_, recv)) = duplex::<S>(m)?;
     Some((send, recv))
+}
+
+type Halves<S> = (SendChannel<S>, RecvChannel<S>);
+
+fn duplex<S: Fixture>(m: u8) -> Option<(Halves<S>, Halves<S>)> {
+    let (dk, ek) = S::keygen_seed(&S::kem_seed(7));
+    let (init, send, recv) = S::open_channel_seed(&ek, &S::kem_randomness(m), &[5; 32]);
+    let responder = S::accept(&dk, &init)?;
+    Some(((send, recv), responder))
 }

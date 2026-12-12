@@ -15,17 +15,21 @@ let (dk, ek) = RustCryptoSuite::keygen(&mut rng);
 
 // Sender opens a channel and seals a message
 let recovery_secret = [5; 32];
-let (init, mut send_ch) = RustCryptoSuite::open_channel(&ek, &mut rng, &recovery_secret);
+let (init, mut send_ch, mut replies_ch) =
+    RustCryptoSuite::open_channel(&ek, &mut rng, &recovery_secret);
 let data = send_ch.seal(b"message").unwrap();
 
-// Recipient accepts the channel and opens the message
-let mut recv_ch = RustCryptoSuite::accept(&dk, &init).unwrap();
+// Recipient accepts the channel, opens the message, and replies
+let (mut reply_ch, mut recv_ch) = RustCryptoSuite::accept(&dk, &init).unwrap();
 assert_eq!(recv_ch.open(&data).unwrap(), b"message");
+
+let reply = reply_ch.seal(b"reply").unwrap();
+assert_eq!(replies_ch.open(&reply).unwrap(), b"reply");
 ```
 
 ## Overview
 
-The complete protocol flow is illustrated below:
+The complete protocol flow is illustrated below.
 
 ```mermaid
 sequenceDiagram
@@ -43,10 +47,16 @@ sequenceDiagram
     R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss || ct || ek)
 
     Note over S,R: Send note i
-    S->>S: k_i = kdf.expand(root, "key" || i)
+    S->>S: k_i = kdf.expand(root, "key" || 0 || i)
     S->>C: DATA = aead(k_i, note_i)
     C-->>R: DATA
     R->>R: trial decrypt with k_j for each j in window<br/>slide window
+
+    Note over S,R: Reply note i
+    R->>R: k_i = kdf.expand(root, "key" || 1 || i)
+    R->>C: DATA = aead(k_i, note_i)
+    C-->>S: DATA
+    S->>S: trial decrypt with k_j for each j in window<br/>slide window
 
     Note over S,R: Rekey
     S->>C: INIT (new channel)
@@ -83,7 +93,7 @@ sequenceDiagram
     participant R as Recipient
 
     Note over S,R: Send note i
-    S->>S: k_i = kdf.expand(root, "key" || i)<br/>tag_i = kdf.expand(root, "tag" || i)
+    S->>S: k_i = kdf.expand(root, "key" || dir || i)<br/>tag_i = kdf.expand(root, "tag" || dir || i)
     S->>C: DATA = (tag_i, aead(k_i, note_i))
     C-->>R: DATA
     R->>R: lookup tag_i -> (channel, i)<br/>open_at(i, ct), slide window

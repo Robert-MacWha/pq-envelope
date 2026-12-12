@@ -1,7 +1,7 @@
 use crate::{
-    AuthSuite, SendChannel, Suite,
+    AuthSuite, Suite,
     aead::Aead,
-    channel::{auth_message, derive_auth_key, derive_auth_tag, derive_key, derive_tag},
+    channel::{Direction, auth_message, derive_auth_key, derive_auth_tag, derive_key, derive_tag},
     dsa::Dsa,
     kdf::Kdf,
 };
@@ -10,6 +10,7 @@ use std::{fmt, marker::PhantomData};
 /// A receiving channel for decrypting and authenticating messages.
 pub struct RecvChannel<S: Suite> {
     root: <S::Kdf as Kdf>::Prk,
+    dir: Direction,
     latest: u64,
     skipped: Vec<u64>,
     _suite: PhantomData<S>,
@@ -38,19 +39,29 @@ pub enum AuthError {
 enum RecvState {
     V1 {
         root: Vec<u8>,
+        dir: Direction,
         latest: u64,
         skipped: Vec<u64>,
     },
 }
 
 impl<S: Suite> RecvChannel<S> {
-    pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
+    pub(crate) fn new(root: <S::Kdf as Kdf>::Prk, dir: Direction) -> Self {
         Self {
             root,
+            dir,
             latest: 0,
             skipped: Vec::new(),
             _suite: PhantomData,
         }
+    }
+
+    pub fn root(&self) -> &<S::Kdf as Kdf>::Prk {
+        &self.root
+    }
+
+    pub fn latest(&self) -> u64 {
+        self.latest
     }
 
     /// Opens the given ciphertext. Returns the plaintext on success.
@@ -58,7 +69,7 @@ impl<S: Suite> RecvChannel<S> {
         let (i, plaintext) = self
             .candidates()
             .find_map(|i| {
-                let key = derive_key::<S>(i, &self.root);
+                let key = derive_key::<S>(self.dir, i, &self.root);
                 S::Aead::open(&key, &[], ciphertext).map(|pt| (i, pt))
             })
             .ok_or(OpenError::Decrypt)?;
@@ -73,7 +84,7 @@ impl<S: Suite> RecvChannel<S> {
             return Err(OpenError::UnexpectedIndex(i));
         }
 
-        let key = derive_key::<S>(i, &self.root);
+        let key = derive_key::<S>(self.dir, i, &self.root);
         let pt = S::Aead::open(&key, &[], ct).ok_or(OpenError::Decrypt)?;
 
         self.mark_received(i);
@@ -82,18 +93,12 @@ impl<S: Suite> RecvChannel<S> {
 
     /// Returns the expected viewing tag for the specified message index.
     pub fn expected_tag(&self, i: u64) -> S::Tag {
-        derive_tag::<S>(i, &self.root)
+        derive_tag::<S>(self.dir, i, &self.root)
     }
 
     /// Returns an iterator over the candidate viewing tags and their corresponding message indices.
     pub fn expected_tags(&self) -> impl Iterator<Item = (S::Tag, u64)> {
         self.candidates().map(|i| (self.expected_tag(i), i))
-    }
-
-    /// Converts this channel into a sending channel that continues after the latest received
-    /// message.
-    pub fn into_send(self) -> SendChannel<S> {
-        SendChannel::resume(self.root, self.latest)
     }
 
     /// Returns an iterator over the skipped and upcoming message indices.
@@ -146,6 +151,7 @@ impl<S: AuthSuite> RecvChannel<S> {
 impl<S: Suite> PartialEq for RecvChannel<S> {
     fn eq(&self, other: &Self) -> bool {
         self.root.as_ref() == other.root.as_ref()
+            && self.dir == other.dir
             && self.latest == other.latest
             && self.skipped == other.skipped
     }
@@ -155,6 +161,7 @@ impl<S: Suite> fmt::Debug for RecvChannel<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RecvChannel")
             .field("root", &"<redacted>")
+            .field("dir", &self.dir)
             .field("latest", &self.latest)
             .field("skipped", &self.skipped)
             .finish()
@@ -166,6 +173,7 @@ impl<S: Suite> serde::Serialize for RecvChannel<S> {
     fn serialize<Z: serde::Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
         let state = RecvState::V1 {
             root: self.root.as_ref().to_vec(),
+            dir: self.dir,
             latest: self.latest,
             skipped: self.skipped.clone(),
         };
@@ -180,6 +188,7 @@ impl<'de, S: Suite> serde::Deserialize<'de> for RecvChannel<S> {
 
         let RecvState::V1 {
             root,
+            dir,
             latest,
             skipped,
         } = RecvState::deserialize(deserializer)?;
@@ -187,6 +196,7 @@ impl<'de, S: Suite> serde::Deserialize<'de> for RecvChannel<S> {
             .map_err(|_| D::Error::custom("invalid root key length"))?;
         Ok(Self {
             root,
+            dir,
             latest,
             skipped,
             _suite: PhantomData,

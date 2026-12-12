@@ -1,10 +1,12 @@
 use crate::{AuthSuite, Suite, aead::Aead, kdf::Kdf};
 
 pub use init::Init;
+pub use recovery::RecoveryChannel;
 pub use recv::{AuthError, OpenError, RecvChannel};
 pub use send::{SealError, SendChannel};
 
 mod init;
+mod recovery;
 mod recv;
 mod send;
 
@@ -17,15 +19,27 @@ const AUTH_BIND: &[u8] = b"auth-bind";
 const AUTH_PREFIX: &[u8] = b"auth";
 const AUTH_BIND_LEN: usize = 32;
 
-fn derive_key<S: Suite>(i: u64, root: &<S::Kdf as Kdf>::Prk) -> <S::Aead as Aead>::Key {
+/// The direction messages flow on a channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Direction {
+    Initiator = 0,
+    Responder = 1,
+}
+
+fn derive_key<S: Suite>(
+    dir: Direction,
+    i: u64,
+    root: &<S::Kdf as Kdf>::Prk,
+) -> <S::Aead as Aead>::Key {
     let mut key = <S::Aead as Aead>::Key::default();
-    S::Kdf::expand(root, &[KEY, &i.to_be_bytes()], key.as_mut());
+    S::Kdf::expand(root, &[KEY, &[dir as u8], &i.to_be_bytes()], key.as_mut());
     key
 }
 
-fn derive_tag<S: Suite>(i: u64, root: &<S::Kdf as Kdf>::Prk) -> S::Tag {
+fn derive_tag<S: Suite>(dir: Direction, i: u64, root: &<S::Kdf as Kdf>::Prk) -> S::Tag {
     let mut tag = S::Tag::default();
-    S::Kdf::expand(root, &[TAG, &i.to_be_bytes()], tag.as_mut());
+    S::Kdf::expand(root, &[TAG, &[dir as u8], &i.to_be_bytes()], tag.as_mut());
     tag
 }
 

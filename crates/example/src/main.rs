@@ -21,11 +21,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (dk, ek) = ExampleSuite::keygen(&mut rng);
 
     // Sender opens a channel with the KEM step and then sends a message
-    let (init, mut send_ch) = ExampleSuite::open_channel(&ek, &mut rng, &[5; 32]);
+    let (init, mut send_ch, _) = ExampleSuite::open_channel(&ek, &mut rng, &[5; 32]);
     let data = send_ch.seal(b"message").unwrap();
 
     // Recipient receives the channel initialization
-    let mut recv_ch = ExampleSuite::accept(&dk, &init).unwrap();
+    let (_, mut recv_ch) = ExampleSuite::accept(&dk, &init).unwrap();
     let received_data = recv_ch.open(&data).unwrap();
 
     assert_eq!(received_data, b"message");

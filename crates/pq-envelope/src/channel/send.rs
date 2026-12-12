@@ -5,7 +5,7 @@ use rand_core::CryptoRng;
 use crate::{
     AuthSuite, Suite,
     aead::Aead,
-    channel::{auth_message, derive_auth_key, derive_auth_tag, derive_key, derive_tag},
+    channel::{Direction, auth_message, derive_auth_key, derive_auth_tag, derive_key, derive_tag},
     dsa::Dsa,
     kdf::Kdf,
 };
@@ -13,6 +13,7 @@ use crate::{
 /// A sending channel for encrypting and authenticating messages.
 pub struct SendChannel<S: Suite> {
     root: <S::Kdf as Kdf>::Prk,
+    dir: Direction,
     next: u64,
     _suite: PhantomData<S>,
 }
@@ -26,17 +27,22 @@ pub enum SealError {
 #[cfg(feature = "serde")]
 #[derive(serde::Serialize, serde::Deserialize)]
 enum SendState {
-    V1 { root: Vec<u8>, next: u64 },
+    V1 {
+        root: Vec<u8>,
+        dir: Direction,
+        next: u64,
+    },
 }
 
 impl<S: Suite> SendChannel<S> {
-    pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
-        Self::resume(root, 0)
+    pub(crate) fn new(root: <S::Kdf as Kdf>::Prk, dir: Direction) -> Self {
+        Self::resume(root, dir, 0)
     }
 
-    pub(crate) fn resume(root: <S::Kdf as Kdf>::Prk, next: u64) -> Self {
+    pub(crate) fn resume(root: <S::Kdf as Kdf>::Prk, dir: Direction, next: u64) -> Self {
         Self {
             root,
+            dir,
             next,
             _suite: PhantomData,
         }
@@ -57,7 +63,7 @@ impl<S: Suite> SendChannel<S> {
         let i = self.next;
         self.next = i.checked_add(1).ok_or(SealError::IndexExhausted)?;
 
-        let key = derive_key::<S>(i, &self.root);
+        let key = derive_key::<S>(self.dir, i, &self.root);
         let ct = S::Aead::seal(&key, &[], plaintext);
         Ok(ct)
     }
@@ -68,7 +74,7 @@ impl<S: Suite> SendChannel<S> {
     pub fn seal_tagged(&mut self, pt: &[u8]) -> Result<(S::Tag, Vec<u8>), SealError> {
         let i = self.next;
 
-        let tag = derive_tag::<S>(i, &self.root);
+        let tag = derive_tag::<S>(self.dir, i, &self.root);
         let ct = self.seal(pt)?;
 
         Ok((tag, ct))
@@ -127,7 +133,9 @@ impl<S: AuthSuite> SendChannel<S> {
 
 impl<S: Suite> PartialEq for SendChannel<S> {
     fn eq(&self, other: &Self) -> bool {
-        self.root.as_ref() == other.root.as_ref() && self.next == other.next
+        self.root.as_ref() == other.root.as_ref()
+            && self.dir == other.dir
+            && self.next == other.next
     }
 }
 
@@ -135,6 +143,7 @@ impl<S: Suite> fmt::Debug for SendChannel<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SendChannel")
             .field("root", &"<redacted>")
+            .field("dir", &self.dir)
             .field("next", &self.next)
             .finish()
     }
@@ -145,6 +154,7 @@ impl<S: Suite> serde::Serialize for SendChannel<S> {
     fn serialize<Z: serde::Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
         let state = SendState::V1 {
             root: self.root.as_ref().to_vec(),
+            dir: self.dir,
             next: self.next,
         };
         state.serialize(serializer)
@@ -156,9 +166,9 @@ impl<'de, S: Suite> serde::Deserialize<'de> for SendChannel<S> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error;
 
-        let SendState::V1 { root, next } = SendState::deserialize(deserializer)?;
+        let SendState::V1 { root, dir, next } = SendState::deserialize(deserializer)?;
         let root = <S::Kdf as Kdf>::Prk::try_from(&root)
             .map_err(|_| D::Error::custom("invalid root key length"))?;
-        Ok(Self::resume(root, next))
+        Ok(Self::resume(root, dir, next))
     }
 }

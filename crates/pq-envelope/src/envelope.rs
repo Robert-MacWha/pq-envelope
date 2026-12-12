@@ -1,4 +1,7 @@
-use crate::{Init, RecvChannel, SendChannel, Suite, aead::Aead, kdf::Kdf, kem::Kem};
+use crate::{
+    Init, RecoveryChannel, RecvChannel, SendChannel, Suite, aead::Aead, channel::Direction,
+    kdf::Kdf, kem::Kem,
+};
 use rand_core::CryptoRng;
 
 pub trait Envelope: Suite {
@@ -26,13 +29,15 @@ pub trait Envelope: Suite {
 
     /// Opens a new channel to the party with the given encapsulation key.
     ///
+    /// Returns the INIT message and the sending and receiving halves of the channel.
+    ///
     /// Channels can be accepted by the intended recipient using [`Self::accept`],
     /// or recovered by the sender using [`Self::recover`].
     fn open_channel<R: CryptoRng + ?Sized>(
         ek: &<Self::Kem as Kem>::EncapsulationKey,
         rng: &mut R,
         recovery_secret: &[u8; 32],
-    ) -> (Init<Self>, SendChannel<Self>) {
+    ) -> (Init<Self>, SendChannel<Self>, RecvChannel<Self>) {
         let mut m = <Self::Kem as Kem>::Randomness::default();
         rng.fill_bytes(m.as_mut());
         Self::open_channel_seed(ek, &m, recovery_secret)
@@ -45,7 +50,7 @@ pub trait Envelope: Suite {
         ek: &<Self::Kem as Kem>::EncapsulationKey,
         m: &<Self::Kem as Kem>::Randomness,
         recovery_secret: &[u8; 32],
-    ) -> (Init<Self>, SendChannel<Self>) {
+    ) -> (Init<Self>, SendChannel<Self>, RecvChannel<Self>) {
         let (ct, ss) = Self::Kem::encapsulate(ek, m);
 
         let root = derive_root::<Self>(&ss, &ct, ek);
@@ -54,16 +59,19 @@ pub trait Envelope: Suite {
         let rec_key = derive_recovery_key::<Self>(recovery_secret, &ct);
         let rec = Self::Aead::seal(&rec_key, &[], root.as_ref());
 
-        (Init::new(ct, conf, rec), SendChannel::new(root))
+        let send = SendChannel::new(root.clone(), Direction::Initiator);
+        let recv = RecvChannel::new(root, Direction::Responder);
+        (Init::new(ct, conf, rec), send, recv)
     }
 
-    /// Accepts a channel initialization from a sender and returns a receiving channel.
+    /// Accepts a channel initialization from a sender.
     ///
-    /// Returns `None` if the initialization was not for this recipient.
+    /// Returns the sending and receiving halves of the channel. Returns `None`
+    /// if the initialization was not for this recipient.
     fn accept(
         dk: &<Self::Kem as Kem>::DecapsulationKey,
         init: &Init<Self>,
-    ) -> Option<RecvChannel<Self>> {
+    ) -> Option<(SendChannel<Self>, RecvChannel<Self>)> {
         let ss = Self::Kem::decapsulate(dk, init.ciphertext());
         let ek = Self::Kem::encapsulation_key(dk);
 
@@ -73,18 +81,26 @@ pub trait Envelope: Suite {
             return None;
         }
 
-        Some(RecvChannel::new(root))
+        let send = SendChannel::new(root.clone(), Direction::Responder);
+        let recv = RecvChannel::new(root, Direction::Initiator);
+        Some((send, recv))
     }
 
     /// Recovers a channel opened with the given recovery secret.
     ///
-    /// Returns `None` if the initialization was not opened with this recovery secret.
-    fn recover(recovery_secret: &[u8; 32], init: &Init<Self>) -> Option<RecvChannel<Self>> {
+    /// Returns a recovery channel for scanning the sender's own messages and the receiving half
+    /// of the channel. Returns `None` if the initialization was not opened with this recovery
+    /// secret.
+    fn recover(
+        recovery_secret: &[u8; 32],
+        init: &Init<Self>,
+    ) -> Option<(RecoveryChannel<Self>, RecvChannel<Self>)> {
         let rec_key = derive_recovery_key::<Self>(recovery_secret, init.ciphertext());
         let root = Self::Aead::open(&rec_key, &[], init.recovery())?;
         let root = <Self::Kdf as Kdf>::Prk::try_from(root.as_slice()).ok()?;
 
-        Some(RecvChannel::new(root))
+        let recv = RecvChannel::new(root.clone(), Direction::Responder);
+        Some((RecoveryChannel::new(root), recv))
     }
 }
 

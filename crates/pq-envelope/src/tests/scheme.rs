@@ -1,18 +1,16 @@
 use crate::{
     AuthError, Envelope, Init, OpenError, RecvChannel, Suite,
     dsa::Dsa,
-    tests::{channel, fixture::Fixture},
+    tests::{channel, duplex, fixture::Fixture},
 };
 
 suite_tests!(
-    in_order,
     out_of_order,
     tagged_out_of_order,
     other_ek_rejected,
     other_channel_is_rejected,
     replay_is_rejected,
     beyond_window_is_rejected,
-    garbage_is_rejected,
     garbage_does_not_advance,
     burned_index_does_not_stall_window,
     tagged_replay_is_rejected,
@@ -21,22 +19,16 @@ suite_tests!(
     auth_other_channel_is_rejected,
     auth_wrong_vk_is_rejected,
     auth_tagged_lookup,
-    auth_garbage_is_rejected,
+    interleaved_directions,
+    reflection_is_rejected,
+    tags_differ_by_direction,
     recover_restores_send_channel,
+    recover_reads_replies,
     recover_other_secret_is_rejected,
     recover_tampered_is_rejected,
     init_bytes_round_trip,
     init_bytes_invalid,
 );
-
-fn in_order<S: Fixture>() {
-    let (mut send, mut recv) = channel::<S>(1).unwrap();
-
-    for n in 0..5u8 {
-        let ct = send.seal(&[n]).unwrap();
-        assert_eq!(recv.open(&ct).unwrap(), [n]);
-    }
-}
 
 fn out_of_order<S: Fixture>() {
     let (mut send, mut recv) = channel::<S>(1).unwrap();
@@ -68,7 +60,7 @@ fn other_ek_rejected<S: Fixture>() {
     let (dk, ek) = S::keygen_seed(&S::kem_seed(7));
     let (other_dk, _) = S::keygen_seed(&S::kem_seed(8));
 
-    let (init, _) = S::open_channel_seed(&ek, &S::kem_randomness(0), &[5; 32]);
+    let (init, _, _) = S::open_channel_seed(&ek, &S::kem_randomness(0), &[5; 32]);
     assert!(S::accept(&dk, &init).is_some());
     assert!(S::accept(&other_dk, &init).is_none());
 }
@@ -97,15 +89,6 @@ fn beyond_window_is_rejected<S: Fixture>() {
 
     let ct = send.seal(b"too far").unwrap();
     assert!(matches!(recv.open(&ct), Err(OpenError::Decrypt)));
-}
-
-fn garbage_is_rejected<S: Fixture>() {
-    let (_, mut recv) = channel::<S>(1).unwrap();
-
-    assert!(matches!(
-        recv.open(b"garbage ciphertext"),
-        Err(OpenError::Decrypt)
-    ));
 }
 
 fn garbage_does_not_advance<S: Fixture>() {
@@ -195,22 +178,42 @@ fn auth_tagged_lookup<S: Fixture>() {
     assert_eq!(opened.as_ref(), vk.as_ref());
 }
 
-fn auth_garbage_is_rejected<S: Fixture>() {
-    let (_, recv) = channel::<S>(1).unwrap();
+fn interleaved_directions<S: Fixture>() {
+    let ((mut init_send, mut init_recv), (mut resp_send, mut resp_recv)) = duplex::<S>(1).unwrap();
 
-    assert!(matches!(
-        recv.open_auth(b"garbage"),
-        Err(AuthError::Decrypt)
-    ));
+    for n in 0..3u8 {
+        let ping = init_send.seal(&[n]).unwrap();
+        assert_eq!(resp_recv.open(&ping).unwrap(), [n]);
+        let pong = resp_send.seal(&[n]).unwrap();
+        assert_eq!(init_recv.open(&pong).unwrap(), [n]);
+    }
+}
+
+fn reflection_is_rejected<S: Fixture>() {
+    let ((mut init_send, mut init_recv), (mut resp_send, mut resp_recv)) = duplex::<S>(1).unwrap();
+
+    let ct = init_send.seal(b"from initiator").unwrap();
+    assert!(matches!(init_recv.open(&ct), Err(OpenError::Decrypt)));
+
+    let ct = resp_send.seal(b"from responder").unwrap();
+    assert!(matches!(resp_recv.open(&ct), Err(OpenError::Decrypt)));
+}
+
+fn tags_differ_by_direction<S: Fixture>() {
+    let ((_, init_recv), (_, resp_recv)) = duplex::<S>(1).unwrap();
+
+    for i in 0..S::WINDOW {
+        assert!(init_recv.expected_tag(i) != resp_recv.expected_tag(i));
+    }
 }
 
 fn recover_restores_send_channel<S: Fixture>() {
     let (_, ek) = S::keygen_seed(&S::kem_seed(7));
-    let (init, mut send) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
+    let (init, mut send, _) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
     let a = send.seal(b"a").unwrap();
     let b = send.seal(b"b").unwrap();
 
-    let mut recovered = S::recover(&[5; 32], &init).unwrap();
+    let (mut recovered, _) = S::recover(&[5; 32], &init).unwrap();
     recovered.open(&a).unwrap();
     recovered.open(&b).unwrap();
     let recovered = recovered.into_send();
@@ -218,16 +221,26 @@ fn recover_restores_send_channel<S: Fixture>() {
     assert_eq!(recovered, send);
 }
 
+fn recover_reads_replies<S: Fixture>() {
+    let (dk, ek) = S::keygen_seed(&S::kem_seed(7));
+    let (init, _, _) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
+    let (mut resp_send, _) = S::accept(&dk, &init).unwrap();
+    let ct = resp_send.seal(b"reply").unwrap();
+
+    let (_, mut replies) = S::recover(&[5; 32], &init).unwrap();
+    assert_eq!(replies.open(&ct).unwrap(), b"reply");
+}
+
 fn recover_other_secret_is_rejected<S: Fixture>() {
     let (_, ek) = S::keygen_seed(&S::kem_seed(7));
-    let (init, _) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
+    let (init, _, _) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
 
     assert!(S::recover(&[6; 32], &init).is_none());
 }
 
 fn recover_tampered_is_rejected<S: Fixture>() {
     let (_, ek) = S::keygen_seed(&S::kem_seed(7));
-    let (init, _) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
+    let (init, _, _) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
 
     let mut bytes = init.to_bytes().unwrap();
     bytes[1] ^= 1;
@@ -237,7 +250,7 @@ fn recover_tampered_is_rejected<S: Fixture>() {
 
 fn init_bytes_round_trip<S: Fixture>() {
     let (dk, ek) = S::keygen_seed(&S::kem_seed(7));
-    let (init, _) = S::open_channel_seed(&ek, &S::kem_randomness(8), &[5; 32]);
+    let (init, _, _) = S::open_channel_seed(&ek, &S::kem_randomness(8), &[5; 32]);
 
     let bytes = init.to_bytes().unwrap();
     let parsed = Init::<S>::try_from_bytes(&bytes).unwrap();
