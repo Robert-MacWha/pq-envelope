@@ -1,5 +1,4 @@
-use super::Fixture;
-use crate::{Envelope, dsa::Dsa};
+use crate::{Envelope, dsa::Dsa, tests::fixture::Fixture};
 
 suite_tests!(report);
 
