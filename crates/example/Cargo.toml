@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-pq-envelope.workspace = true
+pq-envelope = { workspace = true, features = ["rust-crypto"] }

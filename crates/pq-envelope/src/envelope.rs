@@ -75,7 +75,7 @@ fn derive_root<S: Suite>(
 
 fn derive_confirm<S: Suite>(root: &<S::Kdf as Kdf>::Prk) -> [u8; 16] {
     let mut conf = [0u8; 16];
-    S::Kdf::expand(&root, &[b"confirm"], &mut conf);
+    S::Kdf::expand(root, &[b"confirm"], &mut conf);
     conf
 }
 

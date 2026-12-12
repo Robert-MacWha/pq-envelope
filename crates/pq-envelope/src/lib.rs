@@ -5,6 +5,7 @@ pub use channel::{Init, RecvChannel, SendChannel};
 pub use envelope::Envelope;
 
 pub mod aead;
+pub mod backend;
 mod channel;
 pub mod dsa;
 mod envelope;

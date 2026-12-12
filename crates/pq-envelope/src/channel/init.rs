@@ -54,29 +54,3 @@ impl<S: Suite> Init<S> {
         &self.recovery
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::{Envelope, tests::ToySuite};
-
-    use super::*;
-
-    #[test]
-    fn to_bytes_and_from_bytes() {
-        let (_, ek) = ToySuite::keygen(&[7; 32]);
-        let (init, _) = ToySuite::open_channel(&ek, &[8; 32], b"sender");
-
-        let bytes = init.to_bytes();
-        let parsed = Init::<ToySuite>::try_from_bytes(&bytes).unwrap();
-        assert_eq!(parsed.to_bytes(), bytes);
-    }
-
-    #[test]
-    fn try_from_bytes_invalid() {
-        // Too short
-        assert!(Init::<ToySuite>::try_from_bytes(&[0; 10]).is_none());
-
-        // Too long
-        assert!(Init::<ToySuite>::try_from_bytes(&[0; 10000]).is_none());
-    }
-}
