@@ -5,7 +5,7 @@ use crate::{
     dsa::Dsa,
     kdf::Kdf,
 };
-use std::marker::PhantomData;
+use std::{fmt, marker::PhantomData};
 
 /// A receiving channel for decrypting and authenticating messages.
 pub struct RecvChannel<S: Suite> {
@@ -106,5 +106,23 @@ impl<S: AuthSuite> RecvChannel<S> {
     /// Returns the expected viewing tag for this channel's authentication message.
     pub fn expected_auth_tag(&self) -> S::Tag {
         derive_auth_tag::<S>(&self.root)
+    }
+}
+
+impl<S: Suite> PartialEq for RecvChannel<S> {
+    fn eq(&self, other: &Self) -> bool {
+        self.root.as_ref() == other.root.as_ref()
+            && self.latest == other.latest
+            && self.skipped == other.skipped
+    }
+}
+
+impl<S: Suite> fmt::Debug for RecvChannel<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RecvChannel")
+            .field("root", &"<redacted>")
+            .field("latest", &self.latest)
+            .field("skipped", &self.skipped)
+            .finish()
     }
 }

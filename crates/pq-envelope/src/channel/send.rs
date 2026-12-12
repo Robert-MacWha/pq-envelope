@@ -1,4 +1,4 @@
-use std::marker::PhantomData;
+use std::{fmt, marker::PhantomData};
 
 use crate::{
     AuthSuite, Suite,
@@ -85,5 +85,20 @@ impl<S: AuthSuite> SendChannel<S> {
     ) -> (S::Tag, Vec<u8>) {
         let tag = derive_auth_tag::<S>(&self.root);
         (tag, self.seal_auth(sk, vk, rnd))
+    }
+}
+
+impl<S: Suite> PartialEq for SendChannel<S> {
+    fn eq(&self, other: &Self) -> bool {
+        self.root.as_ref() == other.root.as_ref() && self.next == other.next
+    }
+}
+
+impl<S: Suite> fmt::Debug for SendChannel<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendChannel")
+            .field("root", &"<redacted>")
+            .field("next", &self.next)
+            .finish()
     }
 }

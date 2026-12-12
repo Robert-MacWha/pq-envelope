@@ -190,8 +190,7 @@ fn recover_restores_send_channel() {
     recovered.open(&b).unwrap();
     let recovered = recovered.into_send();
 
-    assert_eq!(recovered.root(), send.root());
-    assert_eq!(recovered.next(), send.next());
+    assert_eq!(recovered, send);
 }
 
 #[test]
