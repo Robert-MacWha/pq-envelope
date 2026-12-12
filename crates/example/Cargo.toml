@@ -5,3 +5,4 @@ edition = "2024"
 
 [dependencies]
 pq-envelope = { workspace = true, features = ["rust-crypto"] }
+rand = "0.10"
