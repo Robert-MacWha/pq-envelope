@@ -1,8 +1,10 @@
-# PQ onchain messages
+# pq-envelope
 
-Basic pq protocol for onchain messages.
+pq-envelope is a generic non-interactive post-quantum protocol for onchain messaging. It uses a post-quantum key encapsulation mechanism (KEM) to establish a shared secret between the sender and recipient. The shared secret is then used to derive symmetric keys for encrypting and decrypting onchain messages. By only using expensive KEM for the initial key exchange, pq-envelope minimizes the gas overhead of subsequent messages.
 
 ## Overview
+
+The complete protocol flow is illustrated below:
 
 ```mermaid
 sequenceDiagram
@@ -10,25 +12,27 @@ sequenceDiagram
     participant C as Chain
     participant R as Recipient
 
-    Note over R: (sk_r, pk_r) = KEM.KeyGen(seed_r)
+    Note over R: (sk_r, pk_r) = KEM.keygen(seed_r)
     R-->>S: pk_r
 
     Note over S,R: Channel open
-    S->>S: (ct, ss) = KEM.Encaps(pk_r)<br/>root = HKDF(ss, ct || pk_r)<br/>(k_0, tag_0) = KDF(root, 0)
-    S->>C: INIT = ct || AEAD(k_0, note_0)
+    S->>S: (ct, ss) = KEM.encaps(pk_r)<br/>root = kdf(ss, ct || pk_r)<br/>(k_0, tag_0) = kdf(root, 0)
+    S->>C: INIT = ct || aead(k_0, note_0)
     C-->>R: INIT
-    R->>R: root = Decaps(sk_r, ct)<br/>precompute tag_1 .. tag_W
+    R->>R: root = decaps(sk_r, ct)
 
     Note over S,R: Send note i
-    S->>S: (k_i, tag_i) = KDF(root, i)<br/>i += 1
-    S->>C: DATA = tag_i || AEAD(k_i, note_i)
+    S->>S: (k_i) = kdf(root, i)<br/>i += 1
+    S->>C: DATA = aead(k_i, note_i)
     C-->>R: DATA
-    R->>R: lookup tag_i, decrypt
+    R->>R: dec(aead(k_i, note_i))
 
     Note over S,R: Rekey
-    S->>C: INIT (new Encaps, epoch e+1)
+    S->>C: INIT (new encaps, epoch e+1)
     C-->>R: INIT
 ```
+
+## Message Tagging
 
 ```mermaid
 sequenceDiagram
