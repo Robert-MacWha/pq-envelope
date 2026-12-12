@@ -4,8 +4,8 @@ pub trait Kem {
     type DecapsulationKey;
     type Ciphertext: AsRef<[u8]> + for<'a> TryFrom<&'a [u8]>;
     type SharedSecret: AsRef<[u8]>;
-    type Seed;
-    type Randomness;
+    type Seed: Default + AsMut<[u8]>;
+    type Randomness: Default + AsMut<[u8]>;
 
     fn keygen(seed: &Self::Seed) -> (Self::DecapsulationKey, Self::EncapsulationKey);
     fn encapsulation_key(dk: &Self::DecapsulationKey) -> Self::EncapsulationKey;

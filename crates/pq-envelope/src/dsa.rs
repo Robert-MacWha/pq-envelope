@@ -7,7 +7,7 @@ pub trait Dsa {
     type VerifyingKey: AsRef<[u8]> + for<'a> TryFrom<&'a [u8]>;
     type Signature: AsRef<[u8]> + for<'a> TryFrom<&'a [u8]>;
     type Seed;
-    type Randomness;
+    type Randomness: Default + AsMut<[u8]>;
 
     fn keygen(seed: &Self::Seed) -> (Self::SigningKey, Self::VerifyingKey);
     fn sign(sk: &Self::SigningKey, msg: &[u8], rnd: &Self::Randomness) -> Self::Signature;

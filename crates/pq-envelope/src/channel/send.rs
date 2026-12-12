@@ -1,5 +1,7 @@
 use std::{fmt, marker::PhantomData};
 
+use rand_core::CryptoRng;
+
 use crate::{
     AuthSuite, Suite,
     aead::Aead,
@@ -63,7 +65,19 @@ impl<S: Suite> SendChannel<S> {
 
 impl<S: AuthSuite> SendChannel<S> {
     /// Seals a message that authenticates this channel as sent by the holder of `sk`.
-    pub fn seal_auth(
+    pub fn seal_auth<R: CryptoRng + ?Sized>(
+        &self,
+        sk: &<S::Dsa as Dsa>::SigningKey,
+        vk: &<S::Dsa as Dsa>::VerifyingKey,
+        rng: &mut R,
+    ) -> Vec<u8> {
+        let mut rnd = <S::Dsa as Dsa>::Randomness::default();
+        rng.fill_bytes(rnd.as_mut());
+        self.seal_auth_seed(sk, vk, &rnd)
+    }
+
+    /// Seals an authentication message ([`Self::seal_auth`]) using `rnd` as the signing randomness.
+    pub fn seal_auth_seed(
         &self,
         sk: &<S::Dsa as Dsa>::SigningKey,
         vk: &<S::Dsa as Dsa>::VerifyingKey,
@@ -77,14 +91,25 @@ impl<S: AuthSuite> SendChannel<S> {
     }
 
     /// Seals an authentication message ([`Self::seal_auth`]) with a viewing tag.
-    pub fn seal_auth_tagged(
+    pub fn seal_auth_tagged<R: CryptoRng + ?Sized>(
+        &self,
+        sk: &<S::Dsa as Dsa>::SigningKey,
+        vk: &<S::Dsa as Dsa>::VerifyingKey,
+        rng: &mut R,
+    ) -> (S::Tag, Vec<u8>) {
+        let tag = derive_auth_tag::<S>(&self.root);
+        (tag, self.seal_auth(sk, vk, rng))
+    }
+
+    /// Seals a tagged authentication message ([`Self::seal_auth_tagged`]) using `rnd` as the signing randomness.
+    pub fn seal_auth_tagged_seed(
         &self,
         sk: &<S::Dsa as Dsa>::SigningKey,
         vk: &<S::Dsa as Dsa>::VerifyingKey,
         rnd: &<S::Dsa as Dsa>::Randomness,
     ) -> (S::Tag, Vec<u8>) {
         let tag = derive_auth_tag::<S>(&self.root);
-        (tag, self.seal_auth(sk, vk, rnd))
+        (tag, self.seal_auth_seed(sk, vk, rnd))
     }
 }
 

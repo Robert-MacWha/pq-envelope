@@ -1,8 +1,21 @@
 use crate::{Init, RecvChannel, SendChannel, Suite, aead::Aead, kdf::Kdf, kem::Kem};
+use rand_core::CryptoRng;
 
 pub trait Envelope: Suite {
-    /// Generates a new key pair for the KEM.
-    fn keygen(
+    /// Generates a new key pair for the KEM from `rng`.
+    fn keygen<R: CryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> (
+        <Self::Kem as Kem>::DecapsulationKey,
+        <Self::Kem as Kem>::EncapsulationKey,
+    ) {
+        let mut seed = <Self::Kem as Kem>::Seed::default();
+        rng.fill_bytes(seed.as_mut());
+        Self::Kem::keygen(&seed)
+    }
+
+    /// Deterministically generates a new key pair for the KEM from `seed`.
+    fn keygen_seed(
         seed: &<Self::Kem as Kem>::Seed,
     ) -> (
         <Self::Kem as Kem>::DecapsulationKey,
@@ -15,17 +28,30 @@ pub trait Envelope: Suite {
     ///
     /// Channels can be accepted by the intended recipient using [`Self::accept`],
     /// or recovered by the sender using [`Self::recover`].
-    fn open_channel(
+    fn open_channel<R: CryptoRng + ?Sized>(
+        ek: &<Self::Kem as Kem>::EncapsulationKey,
+        rng: &mut R,
+        recovery_secret: &[u8; 32],
+    ) -> (Init<Self>, SendChannel<Self>) {
+        let mut m = <Self::Kem as Kem>::Randomness::default();
+        rng.fill_bytes(m.as_mut());
+        Self::open_channel_seed(ek, &m, recovery_secret)
+    }
+
+    /// Deterministically opens a new channel using `m` as the KEM encapsulation randomness.
+    ///
+    /// See [`Self::open_channel`].
+    fn open_channel_seed(
         ek: &<Self::Kem as Kem>::EncapsulationKey,
         m: &<Self::Kem as Kem>::Randomness,
-        sender_seed: &[u8; 32],
+        recovery_secret: &[u8; 32],
     ) -> (Init<Self>, SendChannel<Self>) {
         let (ct, ss) = Self::Kem::encapsulate(ek, m);
 
         let root = derive_root::<Self>(&ss, &ct, ek);
         let conf = derive_confirm::<Self>(&root);
 
-        let rec_key = derive_recovery_key::<Self>(sender_seed, &ct);
+        let rec_key = derive_recovery_key::<Self>(recovery_secret, &ct);
         let rec = Self::Aead::seal(&rec_key, &[], root.as_ref());
 
         (Init::new(ct, conf, rec), SendChannel::new(root))
@@ -50,11 +76,11 @@ pub trait Envelope: Suite {
         Some(RecvChannel::new(root))
     }
 
-    /// Recovers a channel opened with the given seed.
+    /// Recovers a channel opened with the given recovery secret.
     ///
-    /// Returns `None` if the initialization was not opened with this seed.
-    fn recover(sender_seed: &[u8; 32], init: &Init<Self>) -> Option<RecvChannel<Self>> {
-        let rec_key = derive_recovery_key::<Self>(sender_seed, init.ciphertext());
+    /// Returns `None` if the initialization was not opened with this recovery secret.
+    fn recover(recovery_secret: &[u8; 32], init: &Init<Self>) -> Option<RecvChannel<Self>> {
+        let rec_key = derive_recovery_key::<Self>(recovery_secret, init.ciphertext());
         let root = Self::Aead::open(&rec_key, &[], init.recovery())?;
         let root = <Self::Kdf as Kdf>::Prk::try_from(root.as_slice()).ok()?;
 
@@ -80,10 +106,10 @@ fn derive_confirm<S: Suite>(root: &<S::Kdf as Kdf>::Prk) -> [u8; 16] {
 }
 
 fn derive_recovery_key<S: Suite>(
-    sender_seed: &[u8; 32],
+    recovery_secret: &[u8; 32],
     ct: &<S::Kem as Kem>::Ciphertext,
 ) -> <S::Aead as Aead>::Key {
-    let rk = S::Kdf::extract(S::ID, sender_seed);
+    let rk = S::Kdf::extract(S::ID, recovery_secret);
     let mut key = <S::Aead as Aead>::Key::default();
     S::Kdf::expand(&rk, &[b"recover".as_slice(), ct.as_ref()], key.as_mut());
     key

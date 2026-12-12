@@ -1,3 +1,4 @@
+use x_wing::kem::common::array::ArrayN;
 use x_wing::{Decapsulate, Decapsulator, KeyExport};
 
 use crate::kem::Kem;
@@ -18,7 +19,7 @@ impl Kem for XWing {
     type Ciphertext = x_wing::Ciphertext;
     type SharedSecret = x_wing::SharedKey;
     type Seed = [u8; x_wing::DECAPSULATION_KEY_SIZE];
-    type Randomness = [u8; x_wing::ENCAPSULATION_RANDOMNESS_SIZE];
+    type Randomness = ArrayN<u8, { x_wing::ENCAPSULATION_RANDOMNESS_SIZE }>;
 
     fn keygen(seed: &Self::Seed) -> (Self::DecapsulationKey, Self::EncapsulationKey) {
         let dk = x_wing::DecapsulationKey::from(*seed);
@@ -34,7 +35,7 @@ impl Kem for XWing {
         ek: &Self::EncapsulationKey,
         m: &Self::Randomness,
     ) -> (Self::Ciphertext, Self::SharedSecret) {
-        ek.key.encapsulate_deterministic(&(*m).into())
+        ek.key.encapsulate_deterministic(m)
     }
 
     fn decapsulate(dk: &Self::DecapsulationKey, ct: &Self::Ciphertext) -> Self::SharedSecret {

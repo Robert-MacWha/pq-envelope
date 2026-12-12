@@ -4,12 +4,12 @@ use crate::{Envelope, dsa::Dsa};
 suite_tests!(report);
 
 fn report<S: Fixture>() {
-    let (_, ek) = S::keygen(&S::kem_seed(7));
-    let (init, mut send) = S::open_channel(&ek, &S::kem_randomness(1), &[5; 32]);
+    let (_, ek) = S::keygen_seed(&S::kem_seed(7));
+    let (init, mut send) = S::open_channel_seed(&ek, &S::kem_randomness(1), &[5; 32]);
     let (sk, vk) = S::Dsa::keygen(&S::dsa_seed(9));
 
     let (tag, msg) = send.seal_tagged(&[]).unwrap();
-    let auth = send.seal_auth(&sk, &vk, &S::dsa_randomness(0));
+    let auth = send.seal_auth_seed(&sk, &vk, &S::dsa_randomness(0));
 
     println!(
         "{}\n init: {} bytes\n auth: {} bytes\n message overhead: {} bytes (+ plaintext)\n viewing tag: {} bytes",

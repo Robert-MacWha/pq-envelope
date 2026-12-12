@@ -18,7 +18,7 @@ sequenceDiagram
     R-->>S: ek
 
     Note over S,R: Channel open
-    S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>conf = kdf.expand(root, "confirm")<br/>k_rec = kdf.expand(kdf.extract(ID, sender_seed), "recover" || ct)<br/>rec = aead(k_rec, root)
+    S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>conf = kdf.expand(root, "confirm")<br/>k_rec = kdf.expand(kdf.extract(ID, recovery_secret), "recover" || ct)<br/>rec = aead(k_rec, root)
     S->>C: INIT = len(rec) || rec || conf || ct
     C-->>R: INIT
     R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>reject if conf does not match
@@ -45,7 +45,7 @@ sequenceDiagram
 
     Note over S: Recover from seed
     C-->>S: INIT = len(rec) || rec || conf || ct
-    S->>S: k_rec = kdf.expand(kdf.extract(ID, sender_seed), "recover" || ct)<br/>root = open rec with k_rec
+    S->>S: k_rec = kdf.expand(kdf.extract(ID, recovery_secret), "recover" || ct)<br/>root = open rec with k_rec
     C-->>S: DATA
     S->>S: trial decrypt
 ```

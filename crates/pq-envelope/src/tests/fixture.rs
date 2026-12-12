@@ -32,8 +32,8 @@ impl Fixture for crate::backend::rust_crypto::RustCryptoSuite {
         [n; 32]
     }
 
-    fn kem_randomness(n: u8) -> [u8; 64] {
-        [n; 64]
+    fn kem_randomness(n: u8) -> <crate::backend::rust_crypto::XWing as Kem>::Randomness {
+        [n; 64].into()
     }
 
     fn dsa_seed(n: u8) -> [u8; 32] {

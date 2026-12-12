@@ -330,6 +330,7 @@ dependencies = [
  "aes-gcm-siv",
  "hkdf",
  "ml-dsa",
+ "rand_core",
  "sha2",
  "x-wing",
 ]

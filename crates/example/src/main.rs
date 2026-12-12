@@ -18,10 +18,10 @@ impl Suite for ExampleSuite {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Receiver generates key pair
-    let (dk, ek) = ExampleSuite::keygen(&[0; 32]);
+    let (dk, ek) = ExampleSuite::keygen_seed(&[0; 32]);
 
     // Sender opens a channel with the KEM step and then sends a message
-    let (init, mut send_ch) = ExampleSuite::open_channel(&ek, &[0; 64], &[5; 32]);
+    let (init, mut send_ch) = ExampleSuite::open_channel_seed(&ek, &[0; 64].into(), &[5; 32]);
     let data = send_ch.seal(b"message").unwrap();
 
     // Recipient receives the channel initialization
