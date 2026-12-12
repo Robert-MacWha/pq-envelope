@@ -15,6 +15,24 @@ pub struct RecvChannel<S: Suite> {
     _suite: PhantomData<S>,
 }
 
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum OpenError {
+    #[error("message index {0} is not expected")]
+    UnexpectedIndex(u64),
+    #[error("failed to decrypt ciphertext")]
+    Decrypt,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum AuthError {
+    #[error("failed to decrypt authentication message")]
+    Decrypt,
+    #[error("malformed authentication message")]
+    Malformed,
+    #[error("invalid authentication signature")]
+    BadSignature,
+}
+
 impl<S: Suite> RecvChannel<S> {
     pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
         Self {
@@ -26,27 +44,27 @@ impl<S: Suite> RecvChannel<S> {
     }
 
     /// Opens the given ciphertext. Returns the plaintext on success.
-    pub fn open(&mut self, ciphertext: &[u8]) -> Result<Vec<u8>, ()> {
+    pub fn open(&mut self, ciphertext: &[u8]) -> Result<Vec<u8>, OpenError> {
         let (i, plaintext) = self
             .candidates()
             .find_map(|i| {
                 let key = derive_key::<S>(i, &self.root);
                 S::Aead::open(&key, &[], ciphertext).map(|pt| (i, pt))
             })
-            .ok_or(())?;
+            .ok_or(OpenError::Decrypt)?;
 
         self.mark_received(i);
         Ok(plaintext)
     }
 
     /// Opens the given ciphertext at the specified message index. Returns the plaintext on success.
-    pub fn open_at(&mut self, i: u64, ct: &[u8]) -> Result<Vec<u8>, ()> {
+    pub fn open_at(&mut self, i: u64, ct: &[u8]) -> Result<Vec<u8>, OpenError> {
         if !self.candidates().any(|c| c == i) {
-            return Err(());
+            return Err(OpenError::UnexpectedIndex(i));
         }
 
         let key = derive_key::<S>(i, &self.root);
-        let pt = S::Aead::open(&key, &[], ct).ok_or(())?;
+        let pt = S::Aead::open(&key, &[], ct).ok_or(OpenError::Decrypt)?;
 
         self.mark_received(i);
         Ok(pt)
@@ -91,16 +109,22 @@ impl<S: Suite> RecvChannel<S> {
 
 impl<S: AuthSuite> RecvChannel<S> {
     /// Opens an authentication message. Returns the sender's verifying key on success.
-    pub fn open_auth(&self, ct: &[u8]) -> Option<<S::Dsa as Dsa>::VerifyingKey> {
+    pub fn open_auth(&self, ct: &[u8]) -> Result<<S::Dsa as Dsa>::VerifyingKey, AuthError> {
         let key = derive_auth_key::<S>(&self.root);
-        let pt = S::Aead::open(&key, &[], ct)?;
+        let pt = S::Aead::open(&key, &[], ct).ok_or(AuthError::Decrypt)?;
 
-        let (vk, sig) = pt.split_at_checked(S::Dsa::VERIFYING_KEY_LEN)?;
-        let vk = <S::Dsa as Dsa>::VerifyingKey::try_from(vk).ok()?;
-        let sig = <S::Dsa as Dsa>::Signature::try_from(sig).ok()?;
+        let (vk, sig) = pt
+            .split_at_checked(S::Dsa::VERIFYING_KEY_LEN)
+            .ok_or(AuthError::Malformed)?;
+        let vk = <S::Dsa as Dsa>::VerifyingKey::try_from(vk).map_err(|_| AuthError::Malformed)?;
+        let sig = <S::Dsa as Dsa>::Signature::try_from(sig).map_err(|_| AuthError::Malformed)?;
 
         let msg = auth_message::<S>(&self.root, vk.as_ref());
-        S::Dsa::verify(&vk, &msg, &sig).then_some(vk)
+        if !S::Dsa::verify(&vk, &msg, &sig) {
+            return Err(AuthError::BadSignature);
+        }
+
+        Ok(vk)
     }
 
     /// Returns the expected viewing tag for this channel's authentication message.

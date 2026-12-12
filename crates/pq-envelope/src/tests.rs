@@ -1,4 +1,4 @@
-use crate::{Envelope, Init, RecvChannel, SendChannel, Suite, dsa::Dsa};
+use crate::{AuthError, Envelope, Init, OpenError, RecvChannel, SendChannel, Suite, dsa::Dsa};
 use fixture::Fixture;
 
 mod fixture;
@@ -95,7 +95,7 @@ fn other_channel_is_rejected<S: Fixture>() {
     let (_, mut recv_b) = channel::<S>(2).unwrap();
 
     let ct = send_a.seal(b"for a").unwrap();
-    assert!(recv_b.open(&ct).is_err());
+    assert!(matches!(recv_b.open(&ct), Err(OpenError::Decrypt)));
 }
 
 fn replay_is_rejected<S: Fixture>() {
@@ -103,7 +103,7 @@ fn replay_is_rejected<S: Fixture>() {
     let ct = send.seal(b"once").unwrap();
 
     assert!(recv.open(&ct).is_ok());
-    assert!(recv.open(&ct).is_err());
+    assert!(matches!(recv.open(&ct), Err(OpenError::Decrypt)));
 }
 
 fn beyond_window_is_rejected<S: Fixture>() {
@@ -113,20 +113,26 @@ fn beyond_window_is_rejected<S: Fixture>() {
     }
 
     let ct = send.seal(b"too far").unwrap();
-    assert!(recv.open(&ct).is_err());
+    assert!(matches!(recv.open(&ct), Err(OpenError::Decrypt)));
 }
 
 fn garbage_is_rejected<S: Fixture>() {
     let (_, mut recv) = channel::<S>(1).unwrap();
 
-    assert!(recv.open(b"garbage ciphertext").is_err());
+    assert!(matches!(
+        recv.open(b"garbage ciphertext"),
+        Err(OpenError::Decrypt)
+    ));
 }
 
 fn garbage_does_not_advance<S: Fixture>() {
     let (mut send, mut recv) = channel::<S>(1).unwrap();
     let ct = send.seal(b"real").unwrap();
 
-    assert!(recv.open(b"garbage ciphertext").is_err());
+    assert!(matches!(
+        recv.open(b"garbage ciphertext"),
+        Err(OpenError::Decrypt)
+    ));
     assert_eq!(recv.open(&ct).unwrap(), b"real");
 }
 
@@ -146,7 +152,7 @@ fn tagged_replay_is_rejected<S: Fixture>() {
 
     let i = lookup(&recv, &tag).unwrap();
     assert!(recv.open_at(i, &ct).is_ok());
-    assert!(recv.open_at(i, &ct).is_err());
+    assert!(matches!(recv.open_at(i, &ct), Err(OpenError::UnexpectedIndex(j)) if j == i));
 }
 
 fn tagged_beyond_window_is_rejected<S: Fixture>() {
@@ -157,7 +163,9 @@ fn tagged_beyond_window_is_rejected<S: Fixture>() {
 
     let (tag, ct) = send.seal_tagged(b"too far").unwrap();
     assert!(lookup(&recv, &tag).is_none());
-    assert!(recv.open_at(S::WINDOW, &ct).is_err());
+    assert!(
+        matches!(recv.open_at(S::WINDOW, &ct), Err(OpenError::UnexpectedIndex(i)) if i == S::WINDOW)
+    );
 }
 
 fn auth_after_messages<S: Fixture>() {
@@ -178,7 +186,7 @@ fn auth_other_channel_is_rejected<S: Fixture>() {
     let (sk, vk) = S::Dsa::keygen(&S::dsa_seed(9));
 
     let auth = send_a.seal_auth_seed(&sk, &vk, &S::dsa_randomness(0));
-    assert!(recv_b.open_auth(&auth).is_none());
+    assert!(matches!(recv_b.open_auth(&auth), Err(AuthError::Decrypt)));
 }
 
 fn auth_wrong_vk_is_rejected<S: Fixture>() {
@@ -187,7 +195,10 @@ fn auth_wrong_vk_is_rejected<S: Fixture>() {
     let (_, other_vk) = S::Dsa::keygen(&S::dsa_seed(10));
 
     let auth = send.seal_auth_seed(&sk, &other_vk, &S::dsa_randomness(0));
-    assert!(recv.open_auth(&auth).is_none());
+    assert!(matches!(
+        recv.open_auth(&auth),
+        Err(AuthError::BadSignature)
+    ));
 }
 
 fn auth_tagged_lookup<S: Fixture>() {
@@ -204,7 +215,10 @@ fn auth_tagged_lookup<S: Fixture>() {
 fn auth_garbage_is_rejected<S: Fixture>() {
     let (_, recv) = channel::<S>(1).unwrap();
 
-    assert!(recv.open_auth(b"garbage").is_none());
+    assert!(matches!(
+        recv.open_auth(b"garbage"),
+        Err(AuthError::Decrypt)
+    ));
 }
 
 fn recover_restores_send_channel<S: Fixture>() {

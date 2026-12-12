@@ -17,6 +17,12 @@ pub struct SendChannel<S: Suite> {
     _suite: PhantomData<S>,
 }
 
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum SealError {
+    #[error("channel message indices exhausted")]
+    IndexExhausted,
+}
+
 impl<S: Suite> SendChannel<S> {
     pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
         Self::resume(root, 0)
@@ -41,9 +47,9 @@ impl<S: Suite> SendChannel<S> {
     /// Seals the given plaintext for sending over the channel.
     ///
     /// Returns the ciphertext on success.
-    pub fn seal(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, ()> {
+    pub fn seal(&mut self, plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
         let i = self.next;
-        self.next = i.checked_add(1).ok_or(())?;
+        self.next = i.checked_add(1).ok_or(SealError::IndexExhausted)?;
 
         let key = derive_key::<S>(i, &self.root);
         let ct = S::Aead::seal(&key, &[], plaintext);
@@ -53,7 +59,7 @@ impl<S: Suite> SendChannel<S> {
     /// Seals the given plaintext for sending over the channel.
     ///
     /// Returns the ciphertext and a viewing tag on success.
-    pub fn seal_tagged(&mut self, pt: &[u8]) -> Result<(S::Tag, Vec<u8>), ()> {
+    pub fn seal_tagged(&mut self, pt: &[u8]) -> Result<(S::Tag, Vec<u8>), SealError> {
         let i = self.next;
 
         let tag = derive_tag::<S>(i, &self.root);

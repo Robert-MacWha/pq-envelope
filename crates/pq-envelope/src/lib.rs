@@ -1,7 +1,7 @@
 use std::hash::Hash;
 
 use crate::{aead::Aead, dsa::Dsa, kdf::Kdf, kem::Kem};
-pub use channel::{Init, RecvChannel, SendChannel};
+pub use channel::{AuthError, Init, OpenError, RecvChannel, SealError, SendChannel};
 pub use envelope::Envelope;
 
 pub mod aead;

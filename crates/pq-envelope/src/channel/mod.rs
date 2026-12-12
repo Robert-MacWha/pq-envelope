@@ -1,8 +1,8 @@
 use crate::{AuthSuite, Suite, aead::Aead, kdf::Kdf};
 
 pub use init::Init;
-pub use recv::RecvChannel;
-pub use send::SendChannel;
+pub use recv::{AuthError, OpenError, RecvChannel};
+pub use send::{SealError, SendChannel};
 
 mod init;
 mod recv;
