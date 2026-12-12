@@ -4,6 +4,25 @@ pq-envelope is a generic non-interactive post-quantum protocol for onchain messa
 
 Uses a post-quantum key encapsulation mechanism (KEM) to establish a shared secret between the sender and recipient. The shared secret is then used to derive symmetric keys for encrypting and decrypting onchain messages. By only using expensive KEM for the initial key exchange, pq-envelope minimizes the gas overhead of subsequent messages.
 
+## Example
+
+```rust
+use pq_envelope::{Envelope, backend::rust_crypto::RustCryptoSuite};
+
+// Recipient generates a key pair and publishes `ek`
+let mut rng = rand::rng();
+let (dk, ek) = RustCryptoSuite::keygen(&mut rng);
+
+// Sender opens a channel and seals a message
+let recovery_secret = [5; 32];
+let (init, mut send_ch) = RustCryptoSuite::open_channel(&ek, &mut rng, &recovery_secret);
+let data = send_ch.seal(b"message").unwrap();
+
+// Recipient accepts the channel and opens the message
+let mut recv_ch = RustCryptoSuite::accept(&dk, &init).unwrap();
+assert_eq!(recv_ch.open(&data).unwrap(), b"message");
+```
+
 ## Overview
 
 The complete protocol flow is illustrated below:
