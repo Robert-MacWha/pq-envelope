@@ -16,6 +16,12 @@ mod kem;
 /// - [`HkdfSha256`] - HKDF with SHA-256
 /// - [`Aes256GcmSiv`] - AES-256-GCM-SIV
 /// - [`MlDsa44`] - ML-DSA-44 (FIPS 204)
+///
+/// Message lengths:
+/// - `init` - 1185
+/// - `auth` - 3748
+/// - `message` - 16 + plaintext
+/// - `viewing tag` - 8
 pub struct RustCryptoSuite;
 
 impl Suite for RustCryptoSuite {

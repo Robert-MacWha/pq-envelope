@@ -1,6 +1,8 @@
 # pq-envelope
 
-pq-envelope is a generic non-interactive post-quantum protocol for onchain messaging. It uses a post-quantum key encapsulation mechanism (KEM) to establish a shared secret between the sender and recipient. The shared secret is then used to derive symmetric keys for encrypting and decrypting onchain messages. By only using expensive KEM for the initial key exchange, pq-envelope minimizes the gas overhead of subsequent messages.
+pq-envelope is a generic non-interactive post-quantum protocol for onchain messaging. 
+
+Uses a post-quantum key encapsulation mechanism (KEM) to establish a shared secret between the sender and recipient. The shared secret is then used to derive symmetric keys for encrypting and decrypting onchain messages. By only using expensive KEM for the initial key exchange, pq-envelope minimizes the gas overhead of subsequent messages.
 
 ## Overview
 

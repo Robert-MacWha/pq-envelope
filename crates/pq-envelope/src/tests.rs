@@ -1,5 +1,3 @@
-//! Protocol tests, run against every backend suite.
-
 use crate::{Envelope, Init, RecvChannel, SendChannel, Suite, dsa::Dsa};
 use fixture::Fixture;
 
@@ -20,6 +18,8 @@ macro_rules! suite_tests {
         }
     };
 }
+
+mod sizes;
 
 suite_tests!(
     in_order,

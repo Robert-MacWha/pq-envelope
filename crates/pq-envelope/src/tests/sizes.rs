@@ -1,0 +1,22 @@
+use super::Fixture;
+use crate::{Envelope, dsa::Dsa};
+
+suite_tests!(report);
+
+fn report<S: Fixture>() {
+    let (_, ek) = S::keygen(&S::kem_seed(7));
+    let (init, mut send) = S::open_channel(&ek, &S::kem_randomness(1), b"sender");
+    let (sk, vk) = S::Dsa::keygen(&S::dsa_seed(9));
+
+    let (tag, msg) = send.seal_tagged(&[]).unwrap();
+    let auth = send.seal_auth(&sk, &vk, &S::dsa_randomness(0));
+
+    println!(
+        "{}\n init: {} bytes\n auth: {} bytes\n message overhead: {} bytes (+ plaintext)\n viewing tag: {} bytes",
+        std::any::type_name::<S>(),
+        init.to_bytes().len(),
+        auth.len(),
+        msg.len(),
+        tag.as_ref().len(),
+    );
+}
