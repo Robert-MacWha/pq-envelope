@@ -31,6 +31,10 @@ impl Kem for KemImpl {
         todo!()
     }
 
+    fn encapsulation_key(dk: &Self::DecapsulationKey) -> Self::EncapsulationKey {
+        todo!()
+    }
+
     fn encapsulate(
         ek: &Self::EncapsulationKey,
         m: &Self::Randomness,

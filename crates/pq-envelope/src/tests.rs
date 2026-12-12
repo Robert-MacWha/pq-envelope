@@ -1,6 +1,6 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::{Envelope, Suite, aead::Aead, kdf::Kdf, kem::Kem};
+use crate::{AuthSuite, Envelope, Suite, aead::Aead, dsa::Dsa, kdf::Kdf, kem::Kem};
 
 #[test]
 fn in_order() {
@@ -128,6 +128,56 @@ fn tagged_beyond_window_is_rejected() {
     assert!(recv.open_at(ToySuite::WINDOW, &ct).is_err());
 }
 
+#[test]
+fn auth_after_messages() {
+    let (mut send, mut recv) = channel([1; 32]).unwrap();
+    let (sk, vk) = ToyDsa::keygen(&[9; 32]);
+
+    let ct = send.seal(b"before").unwrap();
+    assert_eq!(recv.open(&ct).unwrap(), b"before");
+
+    let auth = send.seal_auth(&sk, &vk, &[0; 32]);
+    assert_eq!(recv.open_auth(&auth), Some(vk));
+}
+
+#[test]
+fn auth_other_channel_is_rejected() {
+    let (send_a, _) = channel([1; 32]).unwrap();
+    let (_, recv_b) = channel([2; 32]).unwrap();
+    let (sk, vk) = ToyDsa::keygen(&[9; 32]);
+
+    let auth = send_a.seal_auth(&sk, &vk, &[0; 32]);
+    assert!(recv_b.open_auth(&auth).is_none());
+}
+
+#[test]
+fn auth_wrong_vk_is_rejected() {
+    let (send, recv) = channel([1; 32]).unwrap();
+    let (sk, _) = ToyDsa::keygen(&[9; 32]);
+    let (_, other_vk) = ToyDsa::keygen(&[10; 32]);
+
+    let auth = send.seal_auth(&sk, &other_vk, &[0; 32]);
+    assert!(recv.open_auth(&auth).is_none());
+}
+
+#[test]
+fn auth_tagged_lookup() {
+    let (send, recv) = channel([1; 32]).unwrap();
+    let (sk, vk) = ToyDsa::keygen(&[9; 32]);
+
+    let (tag, auth) = send.seal_auth_tagged(&sk, &vk, &[0; 32]);
+    assert_eq!(tag, recv.expected_auth_tag());
+    assert!(lookup(&recv, &tag).is_none());
+    assert_eq!(recv.open_auth(&auth), Some(vk));
+}
+
+#[test]
+fn auth_garbage_is_rejected() {
+    let (_, recv) = channel([1; 32]).unwrap();
+
+    assert!(recv.open_auth(b"garbage").is_none());
+}
+
 fn lookup(recv: &crate::RecvChannel<ToySuite>, tag: &[u8; 8]) -> Option<u64> {
     recv.expected_tags().find(|(t, _)| t == tag).map(|(_, i)| i)
 }
@@ -143,6 +193,7 @@ pub struct ToySuite;
 pub struct ToyKem;
 pub struct ToyKdf;
 pub struct ToyAead;
+pub struct ToyDsa;
 
 impl Suite for ToySuite {
     const ID: &'static [u8] = b"toy";
@@ -152,6 +203,10 @@ impl Suite for ToySuite {
     type Aead = ToyAead;
 
     type Tag = [u8; 8];
+}
+
+impl AuthSuite for ToySuite {
+    type Dsa = ToyDsa;
 }
 
 impl Kem for ToyKem {
@@ -164,6 +219,10 @@ impl Kem for ToyKem {
 
     fn keygen(seed: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
         (*seed, *seed)
+    }
+
+    fn encapsulation_key(dk: &[u8; 32]) -> [u8; 32] {
+        *dk
     }
 
     fn encapsulate(ek: &[u8; 32], m: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
@@ -206,6 +265,28 @@ impl Aead for ToyAead {
             return None;
         }
         Some(xor_stream(key, body))
+    }
+}
+
+/// Toy "signature" where the signing and verifying keys are equal.
+impl Dsa for ToyDsa {
+    const VERIFYING_KEY_LEN: usize = 32;
+    type SigningKey = [u8; 32];
+    type VerifyingKey = [u8; 32];
+    type Signature = [u8; 8];
+    type Seed = [u8; 32];
+    type Randomness = [u8; 32];
+
+    fn keygen(seed: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+        (*seed, *seed)
+    }
+
+    fn sign(sk: &[u8; 32], msg: &[u8], _rnd: &[u8; 32]) -> [u8; 8] {
+        digest(&[sk, msg])
+    }
+
+    fn verify(vk: &[u8; 32], msg: &[u8], sig: &[u8; 8]) -> bool {
+        &digest(&[vk, msg]) == sig
     }
 }
 

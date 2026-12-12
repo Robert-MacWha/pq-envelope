@@ -18,7 +18,7 @@ pub trait Envelope: Suite {
     ) -> (Init<Self>, SendChannel<Self>) {
         let (ct, ss) = Self::Kem::encapsulate(ek, m);
 
-        let root = Self::Kdf::extract(Self::ID, ss.as_ref());
+        let root = derive_root::<Self>(&ss, &ct, ek);
         let conf = derive_confirm::<Self>(&root);
 
         (Init::new(ct, conf), SendChannel::new(root))
@@ -32,8 +32,9 @@ pub trait Envelope: Suite {
         init: &Init<Self>,
     ) -> Option<RecvChannel<Self>> {
         let ss = Self::Kem::decapsulate(dk, init.ciphertext());
+        let ek = Self::Kem::encapsulation_key(dk);
 
-        let root = Self::Kdf::extract(Self::ID, ss.as_ref());
+        let root = derive_root::<Self>(&ss, init.ciphertext(), &ek);
         let conf = derive_confirm::<Self>(&root);
         if &conf != init.confirmation() {
             return None;
@@ -44,6 +45,15 @@ pub trait Envelope: Suite {
 }
 
 impl<S: Suite> Envelope for S {}
+
+fn derive_root<S: Suite>(
+    ss: &<S::Kem as Kem>::SharedSecret,
+    ct: &<S::Kem as Kem>::Ciphertext,
+    ek: &<S::Kem as Kem>::EncapsulationKey,
+) -> <S::Kdf as Kdf>::Prk {
+    let ikm = [ss.as_ref(), ct.as_ref(), ek.as_ref()].concat();
+    S::Kdf::extract(S::ID, &ikm)
+}
 
 fn derive_confirm<S: Suite>(root: &<S::Kdf as Kdf>::Prk) -> [u8; 16] {
     let mut conf = [0u8; 16];

@@ -16,10 +16,10 @@ sequenceDiagram
     R-->>S: ek
 
     Note over S,R: Channel open
-    S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss)<br/>conf = kdf.expand(root, "confirm")
+    S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>conf = kdf.expand(root, "confirm")
     S->>C: INIT = ct || conf
     C-->>R: INIT
-    R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss)<br/>reject if conf does not match
+    R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>reject if conf does not match
 
     Note over S,R: Send note i
     S->>S: k_i = kdf.expand(root, "key" || i)
@@ -32,9 +32,11 @@ sequenceDiagram
     C-->>R: INIT
 ```
 
-## Message Tagging
+### Addons
 
-Tags are optional prefixes derived from the shared secret. A tag lets the recipient find messages more efficiently through lookups instead of trial decryption.
+#### Message Tagging
+
+Recipients by default must try decrypting each incoming messages with all candidate keys within the current window (`messages.len * channels.len * window_size`). Tags are optional prefixes derived from the shared secret which allow the recipient to quickly identify the correct key for a message.
 
 ```mermaid
 sequenceDiagram
@@ -47,4 +49,21 @@ sequenceDiagram
     S->>C: DATA = (tag_i, aead(k_i, note_i))
     C-->>R: DATA
     R->>R: lookup tag_i -> (channel, i)<br/>open_at(i, ct), slide window
+```
+
+#### Sender Authentication
+
+Channels are anonymous by default. A sender can choose to authenticate themselves by sending an AUTH message, binding their signing key to the channel root. This allows the recipient to verify that every message on the channel originated from the holder of the signing key, including those sent before the AUTH.
+
+```mermaid
+sequenceDiagram
+    participant S as Sender
+    participant C as Chain
+    participant R as Recipient
+
+    Note over S,R: Authenticate channel
+    S->>S: bind = kdf.expand(root, "auth-bind")<br/>sig = sign(sk, "auth" || ID || vk || bind)<br/>k_auth = kdf.expand(root, "auth-key")
+    S->>C: AUTH = aead(k_auth, vk || sig)
+    C-->>R: AUTH
+    R->>R: open with k_auth, verify sig<br/>decide whether to trust vk
 ```

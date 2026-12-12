@@ -8,6 +8,7 @@ pub trait Kem {
     type Randomness;
 
     fn keygen(seed: &Self::Seed) -> (Self::DecapsulationKey, Self::EncapsulationKey);
+    fn encapsulation_key(dk: &Self::DecapsulationKey) -> Self::EncapsulationKey;
     fn encapsulate(
         ek: &Self::EncapsulationKey,
         m: &Self::Randomness,

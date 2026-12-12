@@ -1,9 +1,10 @@
 use std::marker::PhantomData;
 
 use crate::{
-    Suite,
+    AuthSuite, Suite,
     aead::Aead,
-    channel::{derive_key, derive_tag},
+    channel::{auth_message, derive_auth_key, derive_auth_tag, derive_key, derive_tag},
+    dsa::Dsa,
     kdf::Kdf,
 };
 
@@ -44,5 +45,32 @@ impl<S: Suite> SendChannel<S> {
         let ct = self.seal(pt)?;
 
         Ok((tag, ct))
+    }
+}
+
+impl<S: AuthSuite> SendChannel<S> {
+    /// Seals a message that authenticates this channel as sent by the holder of `sk`.
+    pub fn seal_auth(
+        &self,
+        sk: &<S::Dsa as Dsa>::SigningKey,
+        vk: &<S::Dsa as Dsa>::VerifyingKey,
+        rnd: &<S::Dsa as Dsa>::Randomness,
+    ) -> Vec<u8> {
+        let msg = auth_message::<S>(&self.root, vk.as_ref());
+        let sig = S::Dsa::sign(sk, &msg, rnd);
+
+        let key = derive_auth_key::<S>(&self.root);
+        S::Aead::seal(&key, &[], &[vk.as_ref(), sig.as_ref()].concat())
+    }
+
+    /// Seals an authentication message ([`Self::seal_auth`]) with a viewing tag.
+    pub fn seal_auth_tagged(
+        &self,
+        sk: &<S::Dsa as Dsa>::SigningKey,
+        vk: &<S::Dsa as Dsa>::VerifyingKey,
+        rnd: &<S::Dsa as Dsa>::Randomness,
+    ) -> (S::Tag, Vec<u8>) {
+        let tag = derive_auth_tag::<S>(&self.root);
+        (tag, self.seal_auth(sk, vk, rnd))
     }
 }

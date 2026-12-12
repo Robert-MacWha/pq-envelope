@@ -1,7 +1,8 @@
 use crate::{
-    Suite,
+    AuthSuite, Suite,
     aead::Aead,
-    channel::{derive_key, derive_tag},
+    channel::{auth_message, derive_auth_key, derive_auth_tag, derive_key, derive_tag},
+    dsa::Dsa,
     kdf::Kdf,
 };
 use std::marker::PhantomData;
@@ -37,16 +38,6 @@ impl<S: Suite> RecvChannel<S> {
         Ok(plaintext)
     }
 
-    /// Returns the expected viewing tag for the specified message index.
-    pub fn expected_tag(&self, i: u64) -> S::Tag {
-        derive_tag::<S>(i, &self.root)
-    }
-
-    /// Returns an iterator over the candidate viewing tags and their corresponding message indices.
-    pub fn expected_tags(&self) -> impl Iterator<Item = (S::Tag, u64)> {
-        self.candidates().map(|i| (self.expected_tag(i), i))
-    }
-
     /// Opens the given ciphertext at the specified message index. Returns the plaintext on success.
     pub fn open_at(&mut self, i: u64, ct: &[u8]) -> Result<Vec<u8>, ()> {
         if !self.candidates().any(|c| c == i) {
@@ -58,6 +49,16 @@ impl<S: Suite> RecvChannel<S> {
 
         self.mark_received(i);
         Ok(pt)
+    }
+
+    /// Returns the expected viewing tag for the specified message index.
+    pub fn expected_tag(&self, i: u64) -> S::Tag {
+        derive_tag::<S>(i, &self.root)
+    }
+
+    /// Returns an iterator over the candidate viewing tags and their corresponding message indices.
+    pub fn expected_tags(&self) -> impl Iterator<Item = (S::Tag, u64)> {
+        self.candidates().map(|i| (self.expected_tag(i), i))
     }
 
     /// Returns an iterator over the skipped and upcoming message indices.
@@ -78,5 +79,25 @@ impl<S: Suite> RecvChannel<S> {
 
         let excess = self.skipped.len().saturating_sub(S::WINDOW as usize);
         self.skipped.drain(..excess);
+    }
+}
+
+impl<S: AuthSuite> RecvChannel<S> {
+    /// Opens an authentication message. Returns the sender's verifying key on success.
+    pub fn open_auth(&self, ct: &[u8]) -> Option<<S::Dsa as Dsa>::VerifyingKey> {
+        let key = derive_auth_key::<S>(&self.root);
+        let pt = S::Aead::open(&key, &[], ct)?;
+
+        let (vk, sig) = pt.split_at_checked(S::Dsa::VERIFYING_KEY_LEN)?;
+        let vk = <S::Dsa as Dsa>::VerifyingKey::try_from(vk).ok()?;
+        let sig = <S::Dsa as Dsa>::Signature::try_from(sig).ok()?;
+
+        let msg = auth_message::<S>(&self.root, vk.as_ref());
+        S::Dsa::verify(&vk, &msg, &sig).then_some(vk)
+    }
+
+    /// Returns the expected viewing tag for this channel's authentication message.
+    pub fn expected_auth_tag(&self) -> S::Tag {
+        derive_auth_tag::<S>(&self.root)
     }
 }

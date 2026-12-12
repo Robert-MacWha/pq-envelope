@@ -1,11 +1,12 @@
 use std::hash::Hash;
 
-use crate::{aead::Aead, kdf::Kdf, kem::Kem};
+use crate::{aead::Aead, dsa::Dsa, kdf::Kdf, kem::Kem};
 pub use channel::{Init, RecvChannel, SendChannel};
 pub use envelope::Envelope;
 
 pub mod aead;
 mod channel;
+pub mod dsa;
 mod envelope;
 pub mod kdf;
 pub mod kem;
@@ -19,6 +20,11 @@ pub trait Suite: Sized {
     type Kem: Kem;
     type Kdf: Kdf;
     type Aead: Aead;
+}
+
+/// A suite extension enabling sender authentication.
+pub trait AuthSuite: Suite {
+    type Dsa: Dsa;
 }
 
 #[cfg(test)]
