@@ -40,7 +40,7 @@ sequenceDiagram
     S->>S: (ct, ss) = kem.encaps(ek)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>conf = kdf.expand(root, "confirm")<br/>k_rec = kdf.expand(kdf.extract(ID, recovery_secret), "recover" || ct)<br/>rec = aead(k_rec, root)
     S->>C: INIT = len(rec) || rec || conf || ct
     C-->>R: INIT
-    R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss || ct || ek)<br/>reject if conf does not match
+    R->>R: ss = kem.decaps(dk, ct)<br/>root = kdf.extract(ID, ss || ct || ek)
 
     Note over S,R: Send note i
     S->>S: k_i = kdf.expand(root, "key" || i)
