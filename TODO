@@ -1,3 +1,4 @@
 - [x] Refuse to accept channels meant for others
 - [x] Viewing tags
 - [x] Sender authentication
+- [ ] Sender regeneration

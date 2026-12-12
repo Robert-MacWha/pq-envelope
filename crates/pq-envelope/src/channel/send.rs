@@ -8,6 +8,7 @@ use crate::{
     kdf::Kdf,
 };
 
+/// A sending channel for encrypting and authenticating messages.
 pub struct SendChannel<S: Suite> {
     root: <S::Kdf as Kdf>::Prk,
     next: u64,

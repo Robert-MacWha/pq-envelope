@@ -7,6 +7,7 @@ use crate::{
 };
 use std::marker::PhantomData;
 
+/// A receiving channel for decrypting and authenticating messages.
 pub struct RecvChannel<S: Suite> {
     root: <S::Kdf as Kdf>::Prk,
     latest: u64,
