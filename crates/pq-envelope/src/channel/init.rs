@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use crate::{Suite, kem::Kem};
 
+/// Initialization message for establishing a new channel.
 pub struct Init<S: Suite> {
     ciphertext: <S::Kem as Kem>::Ciphertext,
     confirmation: [u8; 16],
