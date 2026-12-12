@@ -1,6 +1,3 @@
 .direnv
 .envrc
 
-# Added by cargo
-
-/target
