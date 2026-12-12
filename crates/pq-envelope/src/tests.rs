@@ -139,10 +139,10 @@ fn channel(m: [u8; 32]) -> Option<(crate::SendChannel<ToySuite>, crate::RecvChan
     Some((send, recv))
 }
 
-struct ToySuite;
-struct ToyKem;
-struct ToyKdf;
-struct ToyAead;
+pub struct ToySuite;
+pub struct ToyKem;
+pub struct ToyKdf;
+pub struct ToyAead;
 
 impl Suite for ToySuite {
     const ID: &'static [u8] = b"toy";
