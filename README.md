@@ -72,7 +72,9 @@ sequenceDiagram
 
 #### Sender Authentication
 
-Channels are anonymous by default. A sender can choose to authenticate themselves by sending an AUTH message, binding their signing key to the channel root. This allows the recipient to verify that every message on the channel originated from the holder of the signing key, including those sent before the AUTH.
+Channels are anonymous by default. A sender can choose to authenticate themselves by sending an AUTH message, which signs over the channel root. This proves to the recipient that the holder of the signing key vouches for the channel, and for every message sent on it, before or after the AUTH.
+
+AUTH does not sign individual messages. Any party that knows the channel root can write messages on it. This includes the recipient and anyone holding the sender's recovery seed.
 
 ```mermaid
 sequenceDiagram
@@ -86,4 +88,3 @@ sequenceDiagram
     C-->>R: AUTH
     R->>R: open with k_auth, verify sig<br/>decide whether to trust vk
 ```
-
