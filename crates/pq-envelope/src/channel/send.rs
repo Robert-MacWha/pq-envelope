@@ -23,6 +23,12 @@ pub enum SealError {
     IndexExhausted,
 }
 
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+enum SendState {
+    V1 { root: Vec<u8>, next: u64 },
+}
+
 impl<S: Suite> SendChannel<S> {
     pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
         Self::resume(root, 0)
@@ -131,5 +137,28 @@ impl<S: Suite> fmt::Debug for SendChannel<S> {
             .field("root", &"<redacted>")
             .field("next", &self.next)
             .finish()
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<S: Suite> serde::Serialize for SendChannel<S> {
+    fn serialize<Z: serde::Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+        let state = SendState::V1 {
+            root: self.root.as_ref().to_vec(),
+            next: self.next,
+        };
+        state.serialize(serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, S: Suite> serde::Deserialize<'de> for SendChannel<S> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+
+        let SendState::V1 { root, next } = SendState::deserialize(deserializer)?;
+        let root = <S::Kdf as Kdf>::Prk::try_from(&root)
+            .map_err(|_| D::Error::custom("invalid root key length"))?;
+        Ok(Self::resume(root, next))
     }
 }

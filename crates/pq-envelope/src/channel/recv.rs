@@ -33,6 +33,16 @@ pub enum AuthError {
     BadSignature,
 }
 
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+enum RecvState {
+    V1 {
+        root: Vec<u8>,
+        latest: u64,
+        skipped: Vec<u64>,
+    },
+}
+
 impl<S: Suite> RecvChannel<S> {
     pub(crate) fn new(root: <S::Kdf as Kdf>::Prk) -> Self {
         Self {
@@ -148,5 +158,38 @@ impl<S: Suite> fmt::Debug for RecvChannel<S> {
             .field("latest", &self.latest)
             .field("skipped", &self.skipped)
             .finish()
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<S: Suite> serde::Serialize for RecvChannel<S> {
+    fn serialize<Z: serde::Serializer>(&self, serializer: Z) -> Result<Z::Ok, Z::Error> {
+        let state = RecvState::V1 {
+            root: self.root.as_ref().to_vec(),
+            latest: self.latest,
+            skipped: self.skipped.clone(),
+        };
+        state.serialize(serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, S: Suite> serde::Deserialize<'de> for RecvChannel<S> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+
+        let RecvState::V1 {
+            root,
+            latest,
+            skipped,
+        } = RecvState::deserialize(deserializer)?;
+        let root = <S::Kdf as Kdf>::Prk::try_from(&root)
+            .map_err(|_| D::Error::custom("invalid root key length"))?;
+        Ok(Self {
+            root,
+            latest,
+            skipped,
+            _suite: PhantomData,
+        })
     }
 }
