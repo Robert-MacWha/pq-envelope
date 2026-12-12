@@ -3,7 +3,6 @@ use pq_envelope::{
     backend::rust_crypto::{Aes256GcmSiv, HkdfSha256, XWing},
 };
 
-/// A custom suite built from the RustCrypto primitives.
 pub struct ExampleSuite;
 
 impl Suite for ExampleSuite {
