@@ -4,6 +4,7 @@ use crate::{
 };
 use rand_core::CryptoRng;
 
+/// Trait extension for suites that support envelope-based channels.
 pub trait Envelope: Suite {
     /// Generates a new key pair for the KEM from `rng`.
     fn keygen<R: CryptoRng + ?Sized>(
@@ -88,8 +89,7 @@ pub trait Envelope: Suite {
 
     /// Recovers a channel opened with the given recovery secret.
     ///
-    /// Returns a recovery channel for scanning the sender's own messages and the receiving half
-    /// of the channel. Returns `None` if the initialization was not opened with this recovery
+    /// Returns a recovery and receiving channel, or `None` if the initialization was not opened with this recovery
     /// secret.
     fn recover(
         recovery_secret: &[u8; 32],
