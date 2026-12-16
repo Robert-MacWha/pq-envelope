@@ -1,4 +1,4 @@
-- [ ] Consider ML-KEM-512 (~800 byte INIT, NIST level 1)
+- [ ] Consider ML-KEM-512 (~800 byte INIT, NIST level 1) and 1024
 - [ ] Optional KEM ratchet
 - [ ] Optional message length padding
 - [ ] Multi-recipient channels
